@@ -84,12 +84,93 @@ body {
   text-wrap: balance;
 }
 
+@keyframes heroKenBurns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes heroProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes heroAuraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.04);
+  }
+}
+
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-ken-burns {
+  animation: heroKenBurns 7.2s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+  will-change: transform;
+}
+
+.hero-progress-bar {
+  transform-origin: left center;
+  animation: heroProgressFill 6.5s linear forwards;
+  will-change: transform;
+}
+
+.hero-aura-drift {
+  animation: heroAuraDrift 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hero-fade-up {
+  animation: heroFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hero-fade-up-delay-1 {
+  animation: heroFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+.hero-fade-up-delay-2 {
+  animation: heroFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+}
+
+.hero-grid-mask {
+  background-image:
+    linear-gradient(to right, rgba(18, 54, 106, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(18, 54, 106, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 75% 70% at 30% 25%, #000 0%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 30% 25%, #000 0%, transparent 80%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .breathing-orb,
-  .motion-safe-anim {
+  .motion-safe-anim,
+  .hero-ken-burns,
+  .hero-progress-bar,
+  .hero-aura-drift,
+  .hero-fade-up,
+  .hero-fade-up-delay-1,
+  .hero-fade-up-delay-2 {
     animation: none !important;
     transition: none !important;
   }

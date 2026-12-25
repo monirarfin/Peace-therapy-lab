@@ -10,6 +10,8 @@ export const ASSETS = {
   logoMark: '/src/assets/images/ptl_logo_mark_1798223539227.jpg',
   logoWhite: '/src/assets/images/ptl_logo_white_1798223539988.jpg',
   logoBadge: '/assets/peace-therapy-lab-logo-fixed.png',
+  heroSanctuary: '/src/assets/images/hero_sanctuary_wide_1798227556455.jpg',
+  heroJoyfulMoment: '/src/assets/images/hero_joyful_moment_1798227556375.jpg',
 };
 
 export const SERVICE_DEFAULT_IMAGES: Record<string, string> = {

@@ -5,8 +5,6 @@ import {
   ShieldCheck,
   Users,
   Sun,
-  MessageCircle,
-  Globe,
   FileText,
   ChevronDown,
   ChevronUp,
@@ -20,8 +18,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ASSETS, SERVICE_DEFAULT_IMAGES } from '../../data/defaultContent';
-import { buildWhatsAppUrl } from '../../lib/validation';
 import type { AccentTone, SiteSection } from '../../types';
+import { HeroShowcase } from './HeroShowcase';
 
 const ACCENT_ICON_COLORS: Record<AccentTone, string> = {
   blue: 'text-[#2563EB] bg-[#EFF6FF]',
@@ -76,182 +74,7 @@ export function HeroSection({
   section: SiteSection;
   onBook: (service?: string) => void;
 }) {
-  const { lang, setLang, settings, isAdmin, user, signIn, setAdminDrawerOpen } = useApp();
-  const waHref = buildWhatsAppUrl(
-    settings.whatsapp,
-    lang === 'bn'
-      ? 'আসসালামু আলাইকুম, আমি পিস থেরাপি ল্যাবে অ্যাপয়েন্টমেন্ট সম্পর্কে জানতে চাই।'
-      : 'Hello Peace Therapy Lab, I would like to ask about an appointment.',
-  );
-
-  const stats = section.items.slice(0, 4);
-
-  return (
-    <section id={section.id} className="pt-8 sm:pt-12 pb-12 sm:pb-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Quiet utility bar inside hero — keeps top header strictly 3 zones */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-8 border-b border-[#DCE7F2]/80">
-          <p className="text-xs sm:text-sm text-[#5F738D]">
-            {lang === 'bn'
-              ? 'শিশু বিকাশ ও বিশেষ শিক্ষা কেন্দ্র · ঢাকা, বাংলাদেশ'
-              : 'Child Development & Special Education · Peace of Mind for Families'}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div
-              role="group"
-              aria-label="Language switch"
-              className="inline-flex items-center p-0.5 rounded-lg bg-[#EAF2FA]"
-            >
-              <button
-                type="button"
-                onClick={() => setLang('bn')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
-                  lang === 'bn'
-                    ? 'bg-white text-[#12366A] shadow-xs'
-                    : 'text-[#5F738D] hover:text-[#12366A]'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5 text-[#2563EB]" />
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
-                  lang === 'en'
-                    ? 'bg-white text-[#12366A] shadow-xs'
-                    : 'text-[#5F738D] hover:text-[#12366A]'
-                }`}
-              >
-                English
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdmin || user) {
-                  setAdminDrawerOpen(true);
-                } else {
-                  void signIn();
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                isAdmin
-                  ? 'bg-[#12366A] border-[#12366A] text-white hover:bg-[#1B4A8E]'
-                  : 'bg-white border-[#DCE7F2] text-[#12366A] hover:border-[#2563EB] hover:text-[#2563EB]'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {isAdmin
-                ? lang === 'bn'
-                  ? 'অ্যাডমিন প্যানেল'
-                  : 'Admin Console'
-                : lang === 'bn'
-                  ? 'অ্যাডমিন লগইন'
-                  : 'Admin Login'}
-            </button>
-          </div>
-        </div>
-
-        {/* Balanced 2-column Hero split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-center py-2 lg:py-6">
-            <h1 className="text-[clamp(2rem,4.2vw,3.5rem)] font-bold leading-[1.18] tracking-tight text-[#12366A] text-balance mb-5">
-              {lang === 'bn' ? section.titleBn : section.titleEn}
-            </h1>
-
-            <p className="text-base sm:text-lg text-[#334863] leading-[1.7] max-w-2xl mb-4">
-              {lang === 'bn' ? section.subtitleBn : section.subtitleEn}
-            </p>
-
-            {(section.bodyBn || section.bodyEn) && (
-              <p
-                className="text-sm font-medium text-[#0284C7] mb-8"
-                style={{ fontFamily: 'var(--font-en)' }}
-              >
-                {lang === 'bn' ? section.bodyBn : section.bodyEn}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => onBook()}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] rounded-xl bg-[#2563EB] text-white text-sm sm:text-base font-medium hover:bg-[#1D4ED8] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-              >
-                {lang === 'bn'
-                  ? section.ctaLabelBn || 'অ্যাপয়েন্টমেন্ট নিন'
-                  : section.ctaLabelEn || 'Book Appointment'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <a
-                href={waHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-white border border-[#DCE7F2] text-[#12366A] text-sm sm:text-base font-medium hover:bg-[#F0FDF4] hover:border-[#BBF7D0] hover:text-[#15803D] transition-colors whitespace-nowrap"
-              >
-                <MessageCircle className="w-4 h-4 text-[#16A34A]" />
-                {lang === 'bn' ? 'হোয়াটসঅ্যাপে কথা বলুন' : 'WhatsApp Consultation'}
-              </a>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5">
-            <div className="h-full min-h-[340px] lg:min-h-[440px] rounded-3xl overflow-hidden bg-white border border-[#DCE7F2] p-2">
-              <div className="relative h-full w-full rounded-[16px] overflow-hidden">
-                <SafeImage
-                  src={section.imageUrl || ASSETS.specialistPortrait}
-                  alt={
-                    lang === 'bn'
-                      ? 'আহনাফ হাসান সোহাম একটি শিশুর সাথে'
-                      : 'Ahnaf Hasan Shoham smiling with a child'
-                  }
-                  fallbackTitle="Peace Therapy Lab"
-                  className="w-full h-full object-cover object-top"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#12366A]/85 via-[#12366A]/35 to-transparent p-5 pt-16">
-                  <p className="text-sm font-semibold text-white">
-                    {lang === 'bn' ? 'আহনাফ হাসান সোহাম' : 'Ahnaf Hasan Shoham'}
-                  </p>
-                  <p className="text-xs text-white/85 mt-0.5">
-                    {lang === 'bn'
-                      ? 'শ্রবণ, বাক ও ভাষা বৈকল্য বিশেষজ্ঞ'
-                      : 'Audiologist & Speech-Language Pathologist'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Full-width 4-column trust strip beneath the 2-column hero split */}
-        {stats.length > 0 && (
-          <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-b border-[#DCE7F2] bg-white/80 rounded-2xl overflow-hidden">
-            {stats.map((item, idx) => (
-              <div
-                key={item.id}
-                className={`p-5 sm:p-6 ${
-                  idx !== stats.length - 1
-                    ? 'border-b sm:border-b-0 sm:odd:border-r lg:border-r border-[#DCE7F2]'
-                    : ''
-                } ${idx >= 2 ? 'sm:border-t lg:border-t-0 border-[#DCE7F2]' : ''}`}
-              >
-                <p className="text-base font-semibold text-[#12366A] tabular-nums">
-                  {lang === 'bn' ? item.titleBn : item.titleEn}
-                </p>
-                <p className="text-xs sm:text-sm text-[#5F738D] mt-1 leading-relaxed">
-                  {lang === 'bn' ? item.descBn : item.descEn}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </section>
-  );
+  return <HeroShowcase section={section} onBook={onBook} />;
 }
 
 export function ValuesSection({ section }: { section: SiteSection }) {
