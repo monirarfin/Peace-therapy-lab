@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ptl-canvas: #F6FAFD;
+  --color-ptl-surface: #FFFFFF;
+  --color-ptl-surface-alt: #EEF5FB;
+  --color-ptl-border: #DCE7F2;
+  --color-ptl-navy: #12366A;
+  --color-ptl-ink: #334863;
+  --color-ptl-muted: #5F738D;
+  --color-ptl-blue: #2563EB;
+  --color-ptl-sky: #0EA5E9;
+  --color-ptl-orange: #F97316;
+  --color-ptl-yellow: #EAB308;
+  --color-ptl-green: #16A34A;
+  --color-ptl-purple: #7C3AED;
+  --font-en: "Montserrat", system-ui, -apple-system, sans-serif;
+  --font-bn: "Mina", "Montserrat", system-ui, sans-serif;
+  --font-bn-display: "Baloo Da 2", "Mina", "Montserrat", system-ui, sans-serif;
+  --font-brand: "Fredoka", "Montserrat", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-bn);
+}
+
+html[lang="en"] {
+  font-family: var(--font-en);
+}
+
+body {
+  background-color: var(--color-ptl-canvas);
+  color: var(--color-ptl-navy);
+  overflow-x: hidden;
+}
+
+@layer base {
+  html[lang="bn"] body {
+    font-family: var(--font-bn);
+    line-height: 1.7;
+  }
+
+  html[lang="bn"] h1,
+  html[lang="bn"] h2,
+  html[lang="bn"] h3,
+  html[lang="bn"] h4,
+  html[lang="bn"] nav,
+  html[lang="bn"] button,
+  html[lang="bn"] [role="tab"] {
+    font-family: var(--font-bn-display);
+  }
+
+  html[lang="bn"] h1 {
+    line-height: 1.24;
+  }
+
+  html[lang="bn"] h2,
+  html[lang="bn"] h3,
+  html[lang="bn"] h4 {
+    line-height: 1.32;
+  }
+
+  /* Keep paragraphs, descriptions inside clickable cards, lists, and forms soft & readable in Mina */
+  html[lang="bn"] p,
+  html[lang="bn"] li,
+  html[lang="bn"] label,
+  html[lang="bn"] input,
+  html[lang="bn"] textarea,
+  html[lang="bn"] select {
+    font-family: var(--font-bn);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .breathing-orb,
+  .motion-safe-anim {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Soft calm scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F1F6FB;
+}
+::-webkit-scrollbar-thumb {
+  background: #C4D6E8;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9EB8D4;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Peace Therapy Lab",
+  "description": "Calming bilingual (Bengali & English) child development, speech therapy, and parent peace-of-mind platform for Peace Therapy Lab with live cloud-synced section management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

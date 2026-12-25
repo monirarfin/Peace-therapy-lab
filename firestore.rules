@@ -1,0 +1,384 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny everything unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Security Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedEmail()
+        && request.auth.token.email == 'mdmonirahamedarfin@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedEmail()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidSectionType(t) {
+      return t in [
+        'hero',
+        'values',
+        'services',
+        'therapy_guide',
+        'specialist',
+        'breathing',
+        'checklist',
+        'booking',
+        'custom_text',
+        'faq',
+        'testimonials',
+        'cta_banner'
+      ];
+    }
+
+    function isValidAccent(a) {
+      return a in ['blue', 'sky', 'green', 'orange', 'purple', 'yellow', 'navy'];
+    }
+
+    function isValidSiteSection(data) {
+      return data.keys().hasAll([
+          'type', 'order', 'visible', 'accent',
+          'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn',
+          'bodyBn', 'bodyEn', 'ctaLabelBn', 'ctaLabelEn',
+          'ctaTarget', 'imageUrl', 'items',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'type', 'order', 'visible', 'accent',
+          'navLabelBn', 'navLabelEn',
+          'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn',
+          'bodyBn', 'bodyEn', 'ctaLabelBn', 'ctaLabelEn',
+          'ctaTarget', 'imageUrl', 'items',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.type is string && isValidSectionType(data.type)
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && data.visible is bool
+        && data.accent is string && isValidAccent(data.accent)
+        && (!('navLabelBn' in data) || (data.navLabelBn is string && data.navLabelBn.size() <= 40))
+        && (!('navLabelEn' in data) || (data.navLabelEn is string && data.navLabelEn.size() <= 40))
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.subtitleBn is string && data.subtitleBn.size() <= 500
+        && data.subtitleEn is string && data.subtitleEn.size() <= 500
+        && data.bodyBn is string && data.bodyBn.size() <= 3000
+        && data.bodyEn is string && data.bodyEn.size() <= 3000
+        && data.ctaLabelBn is string && data.ctaLabelBn.size() <= 60
+        && data.ctaLabelEn is string && data.ctaLabelEn.size() <= 60
+        && data.ctaTarget is string && data.ctaTarget.size() <= 200
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.items is list && data.items.size() <= 24
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'clinicNameBn', 'clinicNameEn', 'phone', 'whatsapp',
+          'email', 'addressBn', 'addressEn', 'hoursBn', 'hoursEn',
+          'defaultLang', 'announcementBn', 'announcementEn',
+          'seeded', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'clinicNameBn', 'clinicNameEn', 'phone', 'whatsapp',
+          'email', 'addressBn', 'addressEn', 'hoursBn', 'hoursEn',
+          'defaultLang', 'announcementBn', 'announcementEn',
+          'logoUrl', 'seeded', 'updatedAt', 'updatedBy'
+        ])
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 100000))
+        && data.clinicNameBn is string && data.clinicNameBn.size() >= 1 && data.clinicNameBn.size() <= 120
+        && data.clinicNameEn is string && data.clinicNameEn.size() >= 1 && data.clinicNameEn.size() <= 120
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && data.whatsapp is string && data.whatsapp.size() >= 5 && data.whatsapp.size() <= 25 && data.whatsapp.matches('^[0-9+\\-\\s]+$')
+        && data.email is string && data.email.size() <= 120
+        && data.addressBn is string && data.addressBn.size() <= 300
+        && data.addressEn is string && data.addressEn.size() <= 300
+        && data.hoursBn is string && data.hoursBn.size() <= 200
+        && data.hoursEn is string && data.hoursEn.size() <= 200
+        && data.defaultLang is string && data.defaultLang in ['bn', 'en']
+        && data.announcementBn is string && data.announcementBn.size() <= 240
+        && data.announcementEn is string && data.announcementEn.size() <= 240
+        && data.seeded is bool
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'parentName', 'childName', 'childAge', 'phone',
+          'serviceName', 'preferredDate', 'notes',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'parentName', 'childName', 'childAge', 'phone',
+          'serviceName', 'preferredDate', 'notes',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.parentName is string && data.parentName.size() >= 2 && data.parentName.size() <= 100
+        && data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 100
+        && data.childAge is string && data.childAge.size() >= 1 && data.childAge.size() <= 40
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 25 && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 120
+        && data.preferredDate is string && data.preferredDate.size() >= 4 && data.preferredDate.size() <= 40
+        && data.notes is string && data.notes.size() <= 1000
+        && data.status is string && data.status in ['pending', 'confirmed', 'completed', 'cancelled']
+        && data.adminNotes is string && data.adminNotes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['email', 'label', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'grantedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.label is string && data.label.size() <= 80
+        && data.grantedBy is string && data.grantedBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomPage(data) {
+      return data.keys().hasAll([
+          'slug', 'published', 'titleBn', 'titleEn',
+          'subtitleBn', 'subtitleEn', 'bodyBn', 'bodyEn',
+          'imageUrl', 'ctaLabelBn', 'ctaLabelEn', 'ctaTarget',
+          'items', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'published', 'titleBn', 'titleEn',
+          'subtitleBn', 'subtitleEn', 'bodyBn', 'bodyEn',
+          'imageUrl', 'ctaLabelBn', 'ctaLabelEn', 'ctaTarget',
+          'items', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.published is bool
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.subtitleBn is string && data.subtitleBn.size() <= 500
+        && data.subtitleEn is string && data.subtitleEn.size() <= 500
+        && data.bodyBn is string && data.bodyBn.size() <= 8000
+        && data.bodyEn is string && data.bodyEn.size() <= 8000
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.ctaLabelBn is string && data.ctaLabelBn.size() <= 60
+        && data.ctaLabelEn is string && data.ctaLabelEn.size() <= 60
+        && data.ctaTarget is string && data.ctaTarget.size() <= 300
+        && data.items is list && data.items.size() <= 24
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidNavMenu(data) {
+      return data.keys().hasAll([
+          'order', 'visible', 'labelBn', 'labelEn',
+          'linkType', 'target', 'children',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'order', 'visible', 'labelBn', 'labelEn',
+          'linkType', 'target', 'children',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.visible is bool
+        && data.labelBn is string && data.labelBn.size() >= 1 && data.labelBn.size() <= 40
+        && data.labelEn is string && data.labelEn.size() >= 1 && data.labelEn.size() <= 40
+        && data.linkType is string && data.linkType in ['home', 'section', 'page', 'url', 'none']
+        && data.target is string && data.target.size() <= 300
+        && data.children is list && data.children.size() <= 12
+        && (data.children.size() == 0 || data.children[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    // ---------- /siteSections ----------
+    match /siteSections/{sectionId} {
+      allow get: if isValidId(sectionId);
+      allow list: if resource.data.visible == true || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(sectionId)
+        && isValidSiteSection(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(sectionId)
+        && isValidSiteSection(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'order', 'visible', 'accent',
+          'navLabelBn', 'navLabelEn',
+          'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn',
+          'bodyBn', 'bodyEn', 'ctaLabelBn', 'ctaLabelEn',
+          'ctaTarget', 'imageUrl', 'items',
+          'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+
+      allow delete: if isValidId(sectionId) && isAdmin();
+    }
+
+    // ---------- /siteSettings ----------
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'main'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'main'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clinicNameBn', 'clinicNameEn', 'phone', 'whatsapp',
+          'email', 'addressBn', 'addressEn', 'hoursBn', 'hoursEn',
+          'defaultLang', 'announcementBn', 'announcementEn',
+          'logoUrl', 'seeded', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // ---------- /appointments (PII strictly isolated) ----------
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Public booking submission — validated strictly, forced pending status
+      allow create: if isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().status == 'pending'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+        && isAdmin();
+
+      allow delete: if isValidId(appointmentId) && isAdmin();
+    }
+
+    // ---------- /admins ----------
+    match /admins/{adminUid} {
+      allow get: if isSignedIn()
+        && isValidId(adminUid)
+        && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isBootstrapAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRole(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isBootstrapAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRole(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'label', 'grantedBy']);
+
+      allow delete: if isBootstrapAdmin() && isValidId(adminUid);
+    }
+
+    // ---------- /customPages ----------
+    match /customPages/{pageId} {
+      allow get: if isValidId(pageId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(pageId)
+        && isValidCustomPage(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(pageId)
+        && isValidCustomPage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'published', 'titleBn', 'titleEn',
+          'subtitleBn', 'subtitleEn', 'bodyBn', 'bodyEn',
+          'imageUrl', 'ctaLabelBn', 'ctaLabelEn', 'ctaTarget',
+          'items', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+
+      allow delete: if isValidId(pageId) && isAdmin();
+    }
+
+    // ---------- /navMenus ----------
+    match /navMenus/{menuId} {
+      allow get: if isValidId(menuId) && (resource.data.visible == true || isAdmin());
+      allow list: if resource.data.visible == true || isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(menuId)
+        && isValidNavMenu(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(menuId)
+        && isValidNavMenu(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'order', 'visible', 'labelBn', 'labelEn',
+          'linkType', 'target', 'children',
+          'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+
+      allow delete: if isValidId(menuId) && isAdmin();
+    }
+  }
+}
