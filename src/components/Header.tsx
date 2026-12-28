@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Menu, X, Globe, ShieldCheck, ChevronDown, ExternalLink } from 'lucide-react';
+import { Menu, X, Globe, ChevronDown, ExternalLink } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ASSETS } from '../data/defaultContent';
 import { isSafeHref } from '../lib/validation';
@@ -12,10 +12,6 @@ export function Header() {
     navMenus,
     sections,
     settings,
-    isAdmin,
-    user,
-    signIn,
-    setAdminDrawerOpen,
     goHome,
     navigateTo,
     activePageSlug,
@@ -185,7 +181,7 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#DCE7F2]">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
+      <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-6">
         {/* Zone 1: Fixed circular logo badge + matching rounded wordmark */}
         <button
           type="button"
@@ -194,22 +190,45 @@ export function Header() {
             setOpenDropdownId(null);
             goHome();
           }}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className="brand-trigger group inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 rounded-xl pr-1"
           aria-label="Peace Therapy Lab Home"
         >
           <img
             src={logoSrc}
             alt="Peace Therapy Lab logo"
             referrerPolicy="no-referrer"
-            className="w-10 h-10 lg:w-11 lg:h-11 rounded-full object-contain shrink-0"
+            className="brand-logo-badge w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-full object-contain shrink-0"
           />
-          <span
-            className="text-lg sm:text-[21px] font-bold tracking-[-0.01em] leading-none"
-            style={{ fontFamily: 'var(--font-brand)' }}
-          >
-            <span className="text-[#0B4DA2]">Peace</span>{' '}
-            <span className="text-[#F97316]">Therapy</span>{' '}
-            <span className="text-[#169B46]">Lab</span>
+          <span className="relative inline-flex flex-col items-start pb-1">
+            <span
+              className="text-[15.5px] sm:text-[21px] font-bold tracking-[-0.01em] leading-none"
+              style={{ fontFamily: 'var(--font-brand)' }}
+            >
+              <span className="brand-word brand-word-1 text-[#0B4DA2]">Peace</span>{' '}
+              <span className="brand-word brand-word-2 text-[#F97316]">Therapy</span>{' '}
+              <span className="brand-word brand-word-3 text-[#169B46]">Lab</span>
+            </span>
+            <svg
+              viewBox="0 0 180 8"
+              fill="none"
+              aria-hidden="true"
+              className="w-full h-[6px] -mt-0.5 overflow-visible"
+            >
+              <defs>
+                <linearGradient id="ptlSmileGrad" x1="0" y1="0" x2="180" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#0B4DA2" />
+                  <stop offset="52%" stopColor="#F97316" />
+                  <stop offset="100%" stopColor="#169B46" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M2 2.5 Q 90 8.5 178 2.5"
+                stroke="url(#ptlSmileGrad)"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                className="brand-smile-path transition-opacity duration-300"
+              />
+            </svg>
           </span>
         </button>
 
@@ -222,8 +241,21 @@ export function Header() {
           {visibleMenus.map(renderDesktopMenu)}
         </nav>
 
-        {/* Zone 3: 1 primary action (desktop) + compact menu trigger (mobile) */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Language toggle + 1 primary action (desktop) + menu trigger (mobile) */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={toggleLang}
+            aria-label={
+              lang === 'bn' ? 'Switch language to English' : 'বাংলা ভাষায় পরিবর্তন করুন'
+            }
+            title={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-lg border border-[#DCE7F2] bg-[#F8FBFE] hover:bg-[#EEF5FB] hover:border-[#BFDBFE] text-xs font-semibold text-[#12366A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Globe className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+            <span>{lang === 'bn' ? 'EN' : 'বাংলা'}</span>
+          </button>
+
           <button
             type="button"
             onClick={handleBookClick}
@@ -236,7 +268,7 @@ export function Header() {
             type="button"
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#12366A] hover:bg-[#EEF5FB] transition-colors cursor-pointer"
+            className="lg:hidden min-h-[42px] min-w-[42px] flex items-center justify-center rounded-lg text-[#12366A] hover:bg-[#EEF5FB] transition-colors cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -353,7 +385,7 @@ export function Header() {
             })}
           </nav>
 
-          <div className="mt-4 pt-4 border-t border-[#DCE7F2] flex flex-col gap-2.5">
+          <div className="mt-4 pt-4 border-t border-[#DCE7F2]">
             <button
               type="button"
               onClick={handleBookClick}
@@ -361,42 +393,6 @@ export function Header() {
             >
               {lang === 'bn' ? 'অ্যাপয়েন্টমেন্ট নিন' : 'Book Appointment'}
             </button>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  toggleLang();
-                  setMobileOpen(false);
-                }}
-                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[#DCE7F2] text-sm font-medium text-[#12366A] hover:bg-[#EEF5FB] transition-colors cursor-pointer"
-              >
-                <Globe className="w-4 h-4 text-[#2563EB]" />
-                {lang === 'bn' ? 'English' : 'বাংলা'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  if (isAdmin || user) {
-                    setAdminDrawerOpen(true);
-                  } else {
-                    void signIn();
-                  }
-                }}
-                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[#DCE7F2] text-sm font-medium text-[#12366A] hover:bg-[#EEF5FB] transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" />
-                {isAdmin
-                  ? lang === 'bn'
-                    ? 'অ্যাডমিন প্যানেল'
-                    : 'Admin Panel'
-                  : lang === 'bn'
-                    ? 'অ্যাডমিন লগইন'
-                    : 'Admin Login'}
-              </button>
-            </div>
           </div>
         </div>
       )}

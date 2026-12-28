@@ -113,9 +113,13 @@ service cloud.firestore {
           'clinicNameBn', 'clinicNameEn', 'phone', 'whatsapp',
           'email', 'addressBn', 'addressEn', 'hoursBn', 'hoursEn',
           'defaultLang', 'announcementBn', 'announcementEn',
-          'logoUrl', 'seeded', 'updatedAt', 'updatedBy'
+          'logoUrl', 'bnDisplayFont', 'bnBodyFont', 'applyCustomToEnglish',
+          'seeded', 'updatedAt', 'updatedBy'
         ])
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 100000))
+        && (!('bnDisplayFont' in data) || (data.bnDisplayFont is string && data.bnDisplayFont.size() <= 120))
+        && (!('bnBodyFont' in data) || (data.bnBodyFont is string && data.bnBodyFont.size() <= 120))
+        && (!('applyCustomToEnglish' in data) || (data.applyCustomToEnglish is bool))
         && data.clinicNameBn is string && data.clinicNameBn.size() >= 1 && data.clinicNameBn.size() <= 120
         && data.clinicNameEn is string && data.clinicNameEn.size() >= 1 && data.clinicNameEn.size() <= 120
         && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 && data.phone.matches('^[0-9+\\-\\s()]+$')
@@ -223,6 +227,127 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
 
+    function isValidSiteFont(data) {
+      return data.keys().hasAll([
+          'name', 'format', 'mimeType', 'chunkCount', 'byteSize', 'createdAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'format', 'mimeType', 'chunkCount', 'byteSize', 'createdAt', 'updatedBy'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.format is string && data.format in ['woff2', 'ttf', 'otf']
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 8
+        && data.byteSize is number && data.byteSize >= 1 && data.byteSize <= 2200000
+        && data.createdAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidFontChunk(data) {
+      return data.keys().hasAll(['index', 'data'])
+        && data.keys().hasOnly(['index', 'data'])
+        && data.index is number && data.index >= 0 && data.index <= 7
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 450000;
+    }
+
+    function isValidHeroDeviceSlot(slot, minH, maxH) {
+      return slot is map
+        && slot.keys().hasAll(['imageSource', 'heightPx', 'objectFit', 'objectPosition'])
+        && slot.keys().hasOnly(['imageSource', 'heightPx', 'objectFit', 'objectPosition'])
+        && slot.imageSource is string && slot.imageSource.size() <= 500
+        && slot.heightPx is number && slot.heightPx >= minH && slot.heightPx <= maxH
+        && slot.objectFit is string && slot.objectFit in ['cover', 'contain']
+        && slot.objectPosition is string && slot.objectPosition in ['center', 'top', 'bottom'];
+    }
+
+    function isValidHeroMediaConfig(data) {
+      return data.keys().hasAll([
+          'mode', 'youtubeVideoId', 'youtubeAutoplay', 'youtubeLoop',
+          'youtubeOverscan', 'showCaptionOverlay',
+          'captionTitleBn', 'captionTitleEn', 'captionSubtitleBn', 'captionSubtitleEn',
+          'desktop', 'tablet', 'mobile', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'mode', 'youtubeVideoId', 'youtubeAutoplay', 'youtubeLoop',
+          'youtubeOverscan', 'showCaptionOverlay',
+          'captionTitleBn', 'captionTitleEn', 'captionSubtitleBn', 'captionSubtitleEn',
+          'desktop', 'tablet', 'mobile', 'updatedAt', 'updatedBy'
+        ])
+        && data.mode is string && data.mode in ['images', 'youtube']
+        && data.youtubeVideoId is string
+        && (data.youtubeVideoId == '' || data.youtubeVideoId.matches('^[a-zA-Z0-9_\\-]{11}$'))
+        && data.youtubeAutoplay is bool
+        && data.youtubeLoop is bool
+        && data.youtubeOverscan is number && data.youtubeOverscan >= 1.0 && data.youtubeOverscan <= 1.4
+        && data.showCaptionOverlay is bool
+        && data.captionTitleBn is string && data.captionTitleBn.size() <= 120
+        && data.captionTitleEn is string && data.captionTitleEn.size() <= 120
+        && data.captionSubtitleBn is string && data.captionSubtitleBn.size() <= 240
+        && data.captionSubtitleEn is string && data.captionSubtitleEn.size() <= 240
+        && isValidHeroDeviceSlot(data.desktop, 280, 760)
+        && isValidHeroDeviceSlot(data.tablet, 240, 680)
+        && isValidHeroDeviceSlot(data.mobile, 200, 560)
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidHeroMediaAssetChunk(data) {
+      return data.keys().hasAll(['assetId', 'slot', 'mimeType', 'index', 'data', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['assetId', 'slot', 'mimeType', 'index', 'data', 'updatedAt', 'updatedBy'])
+        && data.assetId is string && isValidId(data.assetId)
+        && data.slot is string && data.slot in ['desktop', 'tablet', 'mobile']
+        && data.mimeType is string && data.mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && data.index is number && data.index >= 0 && data.index <= 5
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 450000
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidTrackingConfig(data) {
+      return data.keys().hasAll([
+          'pixelEnabled', 'pixelId', 'capiEnabled', 'advancedMatching',
+          'ga4Enabled', 'ga4MeasurementId', 'gtmEnabled', 'gtmContainerId',
+          'domainVerificationCode', 'serverGtmUrl', 'consentBannerEnabled',
+          'testModeEnabled', 'testEventCode',
+          'trackPageView', 'trackViewContent', 'trackContact',
+          'trackLead', 'trackChecklist', 'trackScrollDepth',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'pixelEnabled', 'pixelId', 'capiEnabled', 'advancedMatching',
+          'ga4Enabled', 'ga4MeasurementId', 'gtmEnabled', 'gtmContainerId',
+          'domainVerificationCode', 'serverGtmUrl', 'consentBannerEnabled',
+          'testModeEnabled', 'testEventCode',
+          'trackPageView', 'trackViewContent', 'trackContact',
+          'trackLead', 'trackChecklist', 'trackScrollDepth',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.pixelEnabled is bool
+        && data.pixelId is string && (data.pixelId == '' || data.pixelId.matches('^[0-9]{10,20}$'))
+        && data.capiEnabled is bool
+        && data.advancedMatching is bool
+        && data.ga4Enabled is bool
+        && data.ga4MeasurementId is string && (data.ga4MeasurementId == '' || data.ga4MeasurementId.matches('^G-[A-Z0-9]{4,16}$'))
+        && data.gtmEnabled is bool
+        && data.gtmContainerId is string && (data.gtmContainerId == '' || data.gtmContainerId.matches('^GTM-[A-Z0-9]{4,12}$'))
+        && data.domainVerificationCode is string && data.domainVerificationCode.size() <= 80
+        && (data.domainVerificationCode == '' || data.domainVerificationCode.matches('^[A-Za-z0-9_\\-]+$'))
+        && data.serverGtmUrl is string && data.serverGtmUrl.size() <= 300
+        && (data.serverGtmUrl == '' || data.serverGtmUrl.matches('^https://.+'))
+        && data.consentBannerEnabled is bool
+        && data.testModeEnabled is bool
+        && data.testEventCode is string && data.testEventCode.size() <= 40
+        && (data.testEventCode == '' || data.testEventCode.matches('^[A-Za-z0-9_]+$'))
+        && data.trackPageView is bool
+        && data.trackViewContent is bool
+        && data.trackContact is bool
+        && data.trackLead is bool
+        && data.trackChecklist is bool
+        && data.trackScrollDepth is bool
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
     // ---------- /siteSections ----------
     match /siteSections/{sectionId} {
       allow get: if isValidId(sectionId);
@@ -274,7 +399,8 @@ service cloud.firestore {
           'clinicNameBn', 'clinicNameEn', 'phone', 'whatsapp',
           'email', 'addressBn', 'addressEn', 'hoursBn', 'hoursEn',
           'defaultLang', 'announcementBn', 'announcementEn',
-          'logoUrl', 'seeded', 'updatedAt', 'updatedBy'
+          'logoUrl', 'bnDisplayFont', 'bnBodyFont', 'applyCustomToEnglish',
+          'seeded', 'updatedAt', 'updatedBy'
         ])
         && isAdmin();
 
@@ -379,6 +505,82 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if isValidId(menuId) && isAdmin();
+    }
+
+    // ---------- /siteFonts (Uploaded Custom Webfonts) ----------
+    match /siteFonts/{fontId} {
+      allow get: if isValidId(fontId);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(fontId)
+        && isValidSiteFont(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(fontId)
+        && isValidSiteFont(incoming())
+        && incoming().createdAt == existing().createdAt
+        && isAdmin();
+
+      allow delete: if isValidId(fontId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get, list: if isValidId(fontId);
+
+        allow create, update: if isSignedIn()
+          && isValidId(fontId)
+          && isValidId(chunkId)
+          && isValidFontChunk(incoming())
+          && isAdmin();
+
+        allow delete: if isValidId(fontId) && isValidId(chunkId) && isAdmin();
+      }
+    }
+
+    // ---------- /heroMedia (Responsive Hero Images & YouTube Config) ----------
+    match /heroMedia/{mediaId} {
+      allow get: if isValidId(mediaId) && mediaId == 'main';
+      allow list: if false;
+
+      allow create, update: if isSignedIn()
+        && isValidId(mediaId)
+        && mediaId == 'main'
+        && isValidHeroMediaConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if isValidId(mediaId) && mediaId == 'main' && isAdmin();
+
+      match /assets/{chunkId} {
+        allow get, list: if isValidId(mediaId) && mediaId == 'main';
+
+        allow create, update: if isSignedIn()
+          && isValidId(mediaId)
+          && mediaId == 'main'
+          && isValidId(chunkId)
+          && isValidHeroMediaAssetChunk(incoming())
+          && incoming().updatedAt == request.time
+          && isAdmin();
+
+        allow delete: if isValidId(mediaId) && mediaId == 'main' && isValidId(chunkId) && isAdmin();
+      }
+    }
+
+    // ---------- /trackingConfig (Public Non-Secret Tracking Config Only) ----------
+    match /trackingConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'public';
+      allow list: if false;
+
+      allow create, update: if isSignedIn()
+        && isValidId(docId)
+        && docId == 'public'
+        && isValidTrackingConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if isValidId(docId) && docId == 'public' && isAdmin();
     }
   }
 }

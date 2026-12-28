@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -217,9 +217,10 @@ export function ChecklistSection({
   section: SiteSection;
   onBook: (service?: string, note?: string) => void;
 }) {
-  const { lang } = useApp();
+  const { lang, trackEvent } = useApp();
   const [ageGroup, setAgeGroup] = useState<'1-2' | '2-3' | '3-5'>('2-3');
   const [answers, setAnswers] = useState<Record<string, 'yes' | 'no'>>({});
+  const completedGroupsRef = useRef<Set<string>>(new Set());
 
   const visibleItems = useMemo(
     () => section.items.filter((i) => (i.category || '2-3') === ageGroup),
@@ -229,6 +230,21 @@ export function ChecklistSection({
   const yesCount = visibleItems.filter((i) => answers[i.id] === 'yes').length;
   const noCount = visibleItems.filter((i) => answers[i.id] === 'no').length;
   const answeredCount = yesCount + noCount;
+
+  useEffect(() => {
+    if (
+      visibleItems.length > 0 &&
+      answeredCount === visibleItems.length &&
+      !completedGroupsRef.current.has(ageGroup)
+    ) {
+      completedGroupsRef.current.add(ageGroup);
+      trackEvent('CompleteRegistration', {
+        content_name: `Checklist ${ageGroup}y`,
+        content_category: 'checklist',
+        status: noCount >= 2 ? 'recommended_consult' : 'steady',
+      });
+    }
+  }, [answeredCount, visibleItems.length, ageGroup, noCount, trackEvent]);
 
   const setChoice = (id: string, val: 'yes' | 'no') => {
     setAnswers((prev) => ({ ...prev, [id]: val }));

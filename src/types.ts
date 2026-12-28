@@ -74,9 +74,125 @@ export interface SiteSettings {
   announcementBn: string;
   announcementEn: string;
   logoUrl?: string;
+  bnDisplayFont?: string;
+  bnBodyFont?: string;
+  applyCustomToEnglish?: boolean;
   seeded: boolean;
   updatedAt?: unknown;
   updatedBy?: string;
+}
+
+export type FontFileFormat = 'woff2' | 'ttf' | 'otf';
+
+export interface UploadedFontMeta {
+  id: string;
+  name: string;
+  format: FontFileFormat;
+  mimeType: string;
+  chunkCount: number;
+  byteSize: number;
+  createdAt?: unknown;
+  updatedBy?: string;
+}
+
+export interface FontPreset {
+  key: string;
+  label: string;
+  family: string;
+  googleParam: string;
+  descBn: string;
+  descEn: string;
+  recommendedFor: 'display' | 'body' | 'both';
+}
+
+export type HeroMediaMode = 'images' | 'youtube';
+export type HeroDeviceKey = 'desktop' | 'tablet' | 'mobile';
+export type HeroObjectFit = 'cover' | 'contain';
+export type HeroObjectPosition = 'center' | 'top' | 'bottom';
+
+export interface HeroDeviceSlot {
+  imageSource: string; // '', https://..., /..., or asset:<assetId>
+  heightPx: number;
+  objectFit: HeroObjectFit;
+  objectPosition: HeroObjectPosition;
+}
+
+export interface HeroMediaConfig {
+  mode: HeroMediaMode;
+  youtubeVideoId: string;
+  youtubeAutoplay: boolean;
+  youtubeLoop: boolean;
+  youtubeOverscan: number;
+  showCaptionOverlay: boolean;
+  captionTitleBn: string;
+  captionTitleEn: string;
+  captionSubtitleBn: string;
+  captionSubtitleEn: string;
+  desktop: HeroDeviceSlot;
+  tablet: HeroDeviceSlot;
+  mobile: HeroDeviceSlot;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export type TrackingEventName =
+  | 'PageView'
+  | 'ViewContent'
+  | 'Contact'
+  | 'Lead'
+  | 'CompleteRegistration'
+  | 'ScrollDepth';
+
+export type TrackingConsentState = 'granted' | 'denied' | 'unset';
+
+export interface TrackingConfig {
+  pixelEnabled: boolean;
+  pixelId: string;
+  capiEnabled: boolean;
+  advancedMatching: boolean;
+  ga4Enabled: boolean;
+  ga4MeasurementId: string;
+  gtmEnabled: boolean;
+  gtmContainerId: string;
+  domainVerificationCode: string;
+  serverGtmUrl: string;
+  consentBannerEnabled: boolean;
+  testModeEnabled: boolean;
+  testEventCode: string;
+  trackPageView: boolean;
+  trackViewContent: boolean;
+  trackContact: boolean;
+  trackLead: boolean;
+  trackChecklist: boolean;
+  trackScrollDepth: boolean;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export interface TrackingHealthStatus {
+  capiConfigured: boolean;
+  hasEnvPixelId: boolean;
+  hasServerGtmEnv: boolean;
+  graphVersion: string;
+  checked: boolean;
+}
+
+export interface TrackedEventLogItem {
+  id: string;
+  eventId: string;
+  eventName: TrackingEventName;
+  timestamp: number;
+  browserSent: boolean;
+  ga4Sent: boolean;
+  serverSent: boolean;
+  serverNote?: string;
+  label?: string;
+}
+
+export interface TrackingUserMatchInput {
+  phone?: string;
+  email?: string;
+  fullName?: string;
 }
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';

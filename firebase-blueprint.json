@@ -183,6 +183,17 @@
           "type": "string",
           "maxLength": 100000
         },
+        "bnDisplayFont": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "bnBodyFont": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "applyCustomToEnglish": {
+          "type": "boolean"
+        },
         "seeded": {
           "type": "boolean"
         },
@@ -378,6 +389,136 @@
         "updatedAt",
         "updatedBy"
       ]
+    },
+    "SiteFont": {
+      "title": "SiteFont",
+      "description": "Metadata for an admin-uploaded custom webfont stored in chunked Firestore subdocuments.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "format": { "type": "string", "enum": ["woff2", "ttf", "otf"] },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "chunkCount": { "type": "number" },
+        "byteSize": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "format", "mimeType", "chunkCount", "byteSize", "createdAt", "updatedBy"]
+    },
+    "FontChunk": {
+      "title": "FontChunk",
+      "description": "A bounded base64 slice (max 450,000 chars) of an uploaded custom webfont file.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 450000 }
+      },
+      "required": ["index", "data"]
+    },
+    "HeroMediaConfig": {
+      "title": "HeroMediaConfig",
+      "description": "Responsive hero showcase configuration supporting device-tailored images/heights and privacy-enhanced YouTube autoplay video.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["images", "youtube"] },
+        "youtubeVideoId": { "type": "string", "maxLength": 11 },
+        "youtubeAutoplay": { "type": "boolean" },
+        "youtubeLoop": { "type": "boolean" },
+        "youtubeOverscan": { "type": "number" },
+        "showCaptionOverlay": { "type": "boolean" },
+        "captionTitleBn": { "type": "string", "maxLength": 120 },
+        "captionTitleEn": { "type": "string", "maxLength": 120 },
+        "captionSubtitleBn": { "type": "string", "maxLength": 240 },
+        "captionSubtitleEn": { "type": "string", "maxLength": 240 },
+        "desktop": { "type": "object", "description": "Desktop image source, heightPx (280-760), objectFit, objectPosition." },
+        "tablet": { "type": "object", "description": "Tablet image source, heightPx (240-680), objectFit, objectPosition." },
+        "mobile": { "type": "object", "description": "Mobile image source, heightPx (200-560), objectFit, objectPosition." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "mode",
+        "youtubeVideoId",
+        "youtubeAutoplay",
+        "youtubeLoop",
+        "youtubeOverscan",
+        "showCaptionOverlay",
+        "captionTitleBn",
+        "captionTitleEn",
+        "captionSubtitleBn",
+        "captionSubtitleEn",
+        "desktop",
+        "tablet",
+        "mobile",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "HeroMediaAssetChunk": {
+      "title": "HeroMediaAssetChunk",
+      "description": "Bounded compressed base64 slice of an admin-uploaded responsive hero image.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "slot": { "type": "string", "enum": ["desktop", "tablet", "mobile"] },
+        "mimeType": { "type": "string", "enum": ["image/webp", "image/jpeg", "image/png"] },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["assetId", "slot", "mimeType", "index", "data", "updatedAt", "updatedBy"]
+    },
+    "TrackingConfig": {
+      "title": "TrackingConfig",
+      "description": "Public, non-secret Meta Pixel, CAPI toggle, GA4, GTM, domain verification, consent banner, and event flags managed by admins. Server access tokens are NEVER stored here.",
+      "type": "object",
+      "properties": {
+        "pixelEnabled": { "type": "boolean" },
+        "pixelId": { "type": "string", "maxLength": 20 },
+        "capiEnabled": { "type": "boolean" },
+        "advancedMatching": { "type": "boolean" },
+        "ga4Enabled": { "type": "boolean" },
+        "ga4MeasurementId": { "type": "string", "maxLength": 20 },
+        "gtmEnabled": { "type": "boolean" },
+        "gtmContainerId": { "type": "string", "maxLength": 20 },
+        "domainVerificationCode": { "type": "string", "maxLength": 80 },
+        "serverGtmUrl": { "type": "string", "maxLength": 300 },
+        "consentBannerEnabled": { "type": "boolean" },
+        "testModeEnabled": { "type": "boolean" },
+        "testEventCode": { "type": "string", "maxLength": 40 },
+        "trackPageView": { "type": "boolean" },
+        "trackViewContent": { "type": "boolean" },
+        "trackContact": { "type": "boolean" },
+        "trackLead": { "type": "boolean" },
+        "trackChecklist": { "type": "boolean" },
+        "trackScrollDepth": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "pixelEnabled",
+        "pixelId",
+        "capiEnabled",
+        "advancedMatching",
+        "ga4Enabled",
+        "ga4MeasurementId",
+        "gtmEnabled",
+        "gtmContainerId",
+        "domainVerificationCode",
+        "serverGtmUrl",
+        "consentBannerEnabled",
+        "testModeEnabled",
+        "testEventCode",
+        "trackPageView",
+        "trackViewContent",
+        "trackContact",
+        "trackLead",
+        "trackChecklist",
+        "trackScrollDepth",
+        "updatedAt",
+        "updatedBy"
+      ]
     }
   },
   "firestore": {
@@ -404,6 +545,26 @@
     "/navMenus/{menuId}": {
       "schema": { "$ref": "#/entities/NavMenu" },
       "description": "Ordered header navigation menus and submenus; writable only by admins."
+    },
+    "/siteFonts/{fontId}": {
+      "schema": { "$ref": "#/entities/SiteFont" },
+      "description": "Publicly readable uploaded custom font metadata; writable only by admins."
+    },
+    "/siteFonts/{fontId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FontChunk" },
+      "description": "Publicly readable bounded base64 slices of uploaded custom font files; writable only by admins."
+    },
+    "/heroMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/HeroMediaConfig" },
+      "description": "Publicly readable responsive hero media configuration (main); writable only by admins."
+    },
+    "/heroMedia/{mediaId}/assets/{chunkId}": {
+      "schema": { "$ref": "#/entities/HeroMediaAssetChunk" },
+      "description": "Publicly readable compressed hero image chunks; writable only by admins."
+    },
+    "/trackingConfig/{docId}": {
+      "schema": { "$ref": "#/entities/TrackingConfig" },
+      "description": "Public non-secret tracking configuration (public); writable only by verified admins."
     }
   }
 }

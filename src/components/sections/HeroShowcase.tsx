@@ -3,18 +3,18 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Globe,
+  Heart,
   MessageCircle,
   Pause,
   Phone,
   Play,
-  ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ASSETS } from '../../data/defaultContent';
+import { hasCustomHeroImages } from '../../lib/heroMedia';
 import { buildWhatsAppUrl } from '../../lib/validation';
 import type { SiteSection } from '../../types';
-import { Heart } from 'lucide-react';
+import { HeroMediaStage } from './HeroMediaStage';
 
 function SlideImage({
   src,
@@ -55,7 +55,9 @@ function SlideImage({
 interface HeroSlide {
   id: string;
   image: string;
+  objectFit: 'cover' | 'contain';
   objectPosition: string;
+  hasEmbeddedText?: boolean;
   labelBn: string;
   labelEn: string;
   titleBn: string;
@@ -73,23 +75,18 @@ export function HeroShowcase({
   section: SiteSection;
   onBook: (service?: string) => void;
 }) {
-  const {
-    lang,
-    setLang,
-    settings,
-    isAdmin,
-    user,
-    signIn,
-    setAdminDrawerOpen,
-    navigateTo,
-    sections,
-  } = useApp();
+  const { lang, settings, navigateTo, sections, heroMedia, resolveHeroImage } = useApp();
+
+  const useCustomStage =
+    (heroMedia.mode === 'youtube' && Boolean(heroMedia.youtubeVideoId)) ||
+    hasCustomHeroImages(heroMedia);
 
   const slides: HeroSlide[] = useMemo(
     () => [
       {
         id: 'sanctuary',
         image: ASSETS.heroSanctuary,
+        objectFit: 'cover',
         objectPosition: 'object-center',
         labelBn: 'থেরাপি পরিবেশ',
         labelEn: 'Therapy Space',
@@ -101,6 +98,7 @@ export function HeroShowcase({
       {
         id: 'connection',
         image: ASSETS.heroJoyfulMoment,
+        objectFit: 'cover',
         objectPosition: 'object-top',
         labelBn: 'পরিবার ও আনন্দ',
         labelEn: 'Family Joy',
@@ -112,7 +110,9 @@ export function HeroShowcase({
       {
         id: 'specialist',
         image: section.imageUrl || ASSETS.specialistPortrait,
-        objectPosition: 'object-top',
+        objectFit: 'contain',
+        objectPosition: 'object-center',
+        hasEmbeddedText: true,
         labelBn: 'প্রধান বিশেষজ্ঞ',
         labelEn: 'Lead Specialist',
         titleBn: 'আহনাফ হাসান সোহাম',
@@ -196,7 +196,7 @@ export function HeroShowcase({
       id={section.id}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      className="relative overflow-hidden pt-5 sm:pt-7 pb-14 sm:pb-20 bg-gradient-to-b from-[#EDF5FC] via-[#F6FAFD] to-[#F6FAFD]"
+      className="relative overflow-hidden pt-4 sm:pt-7 pb-14 sm:pb-20 bg-gradient-to-b from-[#EDF5FC] via-[#F6FAFD] to-[#F6FAFD]"
     >
       {/* Subtle architectural hairline grid & drifting ambient aura */}
       <div className="hero-grid-mask pointer-events-none absolute inset-0" aria-hidden="true" />
@@ -211,81 +211,20 @@ export function HeroShowcase({
       />
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Quiet top utility bar — keeps <header> strictly 3 zones */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-7 sm:mb-10 border-b border-[#D5E4F2]">
-          <p className="text-xs sm:text-sm text-[#4B617C] tracking-normal">
-            {lang === 'bn'
-              ? 'শিশু বিকাশ ও বিশেষ শিক্ষা কেন্দ্র · ঢাকা, বাংলাদেশ'
-              : 'Child Development & Special Education · Dhaka, Bangladesh'}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Language switch"
-              className="inline-flex items-center p-0.5 rounded-lg bg-white/80 border border-[#DCE7F2]"
-            >
-              <button
-                type="button"
-                onClick={() => setLang('bn')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
-                  lang === 'bn'
-                    ? 'bg-[#EEF5FB] text-[#12366A]'
-                    : 'text-[#5F738D] hover:text-[#12366A]'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5 text-[#2563EB]" />
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
-                  lang === 'en'
-                    ? 'bg-[#EEF5FB] text-[#12366A]'
-                    : 'text-[#5F738D] hover:text-[#12366A]'
-                }`}
-              >
-                English
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdmin || user) {
-                  setAdminDrawerOpen(true);
-                } else {
-                  void signIn();
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                isAdmin
-                  ? 'bg-[#12366A] border-[#12366A] text-white hover:bg-[#1B4A8E]'
-                  : 'bg-white border-[#DCE7F2] text-[#12366A] hover:border-[#2563EB] hover:text-[#2563EB]'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {isAdmin
-                ? lang === 'bn'
-                  ? 'অ্যাডমিন প্যানেল'
-                  : 'Admin Console'
-                : lang === 'bn'
-                  ? 'অ্যাডমিন লগইন'
-                  : 'Admin Login'}
-            </button>
-          </div>
-        </div>
+        {/* Quiet regional kicker — clean hero opening with language switcher now in global header */}
+        <p className="text-xs sm:text-sm text-[#4B617C] pb-4 mb-6 sm:mb-9 border-b border-[#D5E4F2]">
+          {lang === 'bn'
+            ? 'শিশু বিকাশ ও বিশেষ শিক্ষা কেন্দ্র · ঢাকা, বাংলাদেশ'
+            : 'Child Development & Special Education · Dhaka, Bangladesh'}
+        </p>
 
         {/* Main 12-col Asymmetric Editorial Hero */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           {/* Left Copy Column */}
           <div className="lg:col-span-6 flex flex-col justify-center py-1 lg:py-4">
             <div className="hero-fade-up">
-              <p className="text-xs sm:text-sm font-medium text-[#0284C7] mb-3.5 flex items-center gap-2 flex-wrap">
-                <span>
-                  {lang === 'bn' ? 'পিস থেরাপি ল্যাব' : 'Peace Therapy Lab'}
-                </span>
+              <p className="text-xs sm:text-sm font-medium text-[#0284C7] mb-3 flex items-center gap-2 flex-wrap">
+                <span>{lang === 'bn' ? 'পিস থেরাপি ল্যাব' : 'Peace Therapy Lab'}</span>
                 <span aria-hidden="true" className="text-[#94B5D4]">
                   ·
                 </span>
@@ -296,19 +235,25 @@ export function HeroShowcase({
                 </span>
               </p>
 
-              <h1 className="text-[clamp(2.15rem,4.4vw,3.65rem)] font-bold leading-[1.16] tracking-[-0.015em] text-[#12366A] text-balance mb-5">
+              <h1
+                className={`font-bold text-[#12366A] text-balance mb-5 ${
+                  lang === 'bn'
+                    ? 'text-[clamp(1.95rem,4.3vw,3.45rem)] leading-[1.32] sm:leading-[1.26]'
+                    : 'text-[clamp(2.1rem,4.3vw,3.55rem)] leading-[1.15] tracking-[-0.02em]'
+                }`}
+              >
                 {lang === 'bn' ? section.titleBn : section.titleEn}
               </h1>
             </div>
 
             <div className="hero-fade-up-delay-1">
-              <p className="text-base sm:text-[17px] text-[#334863] leading-[1.72] max-w-xl mb-3.5">
+              <p className="text-[15px] sm:text-[17px] text-[#334863] leading-[1.78] max-w-xl mb-3.5">
                 {lang === 'bn' ? section.subtitleBn : section.subtitleEn}
               </p>
 
               {(section.bodyBn || section.bodyEn) && (
                 <p
-                  className="text-sm font-medium text-[#169B46] mb-8"
+                  className="text-sm font-medium text-[#169B46] mb-7 sm:mb-8"
                   style={{ fontFamily: 'var(--font-en)' }}
                 >
                   {lang === 'bn' ? section.bodyBn : section.bodyEn}
@@ -316,13 +261,13 @@ export function HeroShowcase({
               )}
             </div>
 
-            {/* Primary CTA Row */}
+            {/* Clean, Balanced Responsive CTA Group */}
             <div className="hero-fade-up-delay-2 space-y-6">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onBook()}
-                  className="group inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[50px] rounded-xl bg-[#2563EB] text-white text-sm sm:text-base font-medium shadow-[0_10px_28px_-10px_rgba(37,99,235,0.65)] hover:bg-[#1D4ED8] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap"
+                  className="group w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[50px] rounded-xl bg-[#2563EB] text-white text-sm sm:text-base font-medium shadow-[0_10px_28px_-10px_rgba(37,99,235,0.6)] hover:bg-[#1D4ED8] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap"
                 >
                   {lang === 'bn'
                     ? section.ctaLabelBn || 'অ্যাপয়েন্টমেন্ট নিন'
@@ -330,81 +275,100 @@ export function HeroShowcase({
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </button>
 
-                <a
-                  href={waHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[50px] rounded-xl bg-white border border-[#DCE7F2] text-[#12366A] text-sm sm:text-base font-medium hover:bg-[#F0FDF4] hover:border-[#86EFAC] hover:text-[#15803D] transition-all duration-200 whitespace-nowrap"
-                >
-                  <MessageCircle className="w-4 h-4 text-[#16A34A]" />
-                  {lang === 'bn' ? 'হোয়াটসঅ্যাপে কথা বলুন' : 'WhatsApp Us'}
-                </a>
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 min-h-[48px] sm:min-h-[50px] rounded-xl bg-white border border-[#DCE7F2] text-[#12366A] text-sm font-medium hover:bg-[#F0FDF4] hover:border-[#86EFAC] hover:text-[#15803D] transition-all duration-200 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4 text-[#16A34A] shrink-0" />
+                    <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ' : 'WhatsApp'}</span>
+                  </a>
 
-                <a
-                  href={`tel:${settings.phone.replace(/\s+/g, '')}`}
-                  aria-label={lang === 'bn' ? 'সরাসরি কল করুন' : 'Call clinic'}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3.5 min-h-[50px] rounded-xl text-sm font-medium text-[#12366A] hover:bg-white/80 transition-colors tabular-nums whitespace-nowrap"
-                >
-                  <Phone className="w-4 h-4 text-[#2563EB]" />
-                  <span className="hidden sm:inline">{settings.phone}</span>
-                  <span className="sm:hidden">{lang === 'bn' ? 'কল' : 'Call'}</span>
-                </a>
+                  <a
+                    href={`tel:${settings.phone.replace(/\s+/g, '')}`}
+                    aria-label={lang === 'bn' ? 'সরাসরি কল করুন' : 'Call clinic'}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] sm:min-h-[50px] rounded-xl bg-white sm:bg-transparent border border-[#DCE7F2] sm:border-transparent text-sm font-medium text-[#12366A] hover:bg-white/80 transition-colors tabular-nums whitespace-nowrap"
+                  >
+                    <Phone className="w-4 h-4 text-[#2563EB] shrink-0" />
+                    <span className="hidden sm:inline">{settings.phone}</span>
+                    <span className="sm:hidden">{lang === 'bn' ? 'কল করুন' : 'Call Now'}</span>
+                  </a>
+                </div>
               </div>
 
               {/* Clean unboxed quick-access pathway links */}
-              <div className="pt-5 border-t border-[#DCE7F2] flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm">
-                <span className="text-[#5F738D]">
+              <div className="pt-5 border-t border-[#DCE7F2] space-y-2.5 sm:space-y-0 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2 text-xs sm:text-sm">
+                <p className="text-[#5F738D] shrink-0">
                   {lang === 'bn' ? 'দ্রুত শুরু করুন:' : 'Quick Start:'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => jumpToType('checklist', 'speech-checklist')}
-                  className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {lang === 'bn' ? 'বিকাশ চেকলিস্ট' : 'Milestone Checklist'}
-                  <ArrowRight className="w-3.5 h-3.5 opacity-60" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => jumpToType('breathing', 'parent-calm')}
-                  className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {lang === 'bn' ? 'মানসিক শান্তির শ্বাস' : 'Parent Calm Guide'}
-                  <ArrowRight className="w-3.5 h-3.5 opacity-60" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => jumpToType('services', 'therapy-services')}
-                  className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {lang === 'bn' ? 'সকল সেবা দেখুন' : 'All Therapies'}
-                  <ArrowRight className="w-3.5 h-3.5 opacity-60" />
-                </button>
+                </p>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <button
+                    type="button"
+                    onClick={() => jumpToType('checklist', 'speech-checklist')}
+                    className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap min-h-[32px]"
+                  >
+                    {lang === 'bn' ? 'চেকলিস্ট' : 'Checklist'}
+                    <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jumpToType('breathing', 'parent-calm')}
+                    className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap min-h-[32px]"
+                  >
+                    {lang === 'bn' ? 'শ্বাস গাইড' : 'Calm Guide'}
+                    <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jumpToType('services', 'therapy-services')}
+                    className="inline-flex items-center gap-1 font-medium text-[#12366A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap min-h-[32px]"
+                  >
+                    {lang === 'bn' ? 'সকল সেবা' : 'All Services'}
+                    <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Right Dynamic Editorial Stage */}
-          <div className="lg:col-span-6 flex flex-col gap-3.5">
-            <div
-              ref={stageRef}
-              onMouseEnter={() => setIsPaused(true)}
-              onMouseLeave={() => setIsPaused(false)}
-              onTouchStart={handleTouchStart}
-              onTouchEnd={handleTouchEnd}
-              className="relative flex-1 min-h-[340px] sm:min-h-[420px] lg:min-h-[465px] rounded-[28px] bg-white border border-[#D7E6F4] p-2 shadow-[0_24px_60px_-28px_rgba(18,54,106,0.28)] transition-transform duration-300 ease-out"
-              style={
-                reducedMotion
-                  ? undefined
-                  : {
-                      transform: `translate3d(${parallax.x * -0.4}px, ${parallax.y * -0.4}px, 0)`,
-                    }
-              }
-            >
-              <div className="relative w-full h-full rounded-[20px] overflow-hidden bg-[#E6F1FC]">
+          {/* Right Dynamic Editorial Stage — Responsive Device Images, YouTube Autoplay, or Curated 3-Slide Gallery */}
+          <div className="lg:col-span-6 flex flex-col gap-3 justify-center">
+            {useCustomStage ? (
+              <HeroMediaStage
+                config={heroMedia}
+                resolveImage={resolveHeroImage}
+                lang={lang}
+                reducedMotion={reducedMotion}
+                parallax={parallax}
+              />
+            ) : (
+              <>
+                <div
+                  ref={stageRef}
+                  onMouseEnter={() => setIsPaused(true)}
+                  onMouseLeave={() => setIsPaused(false)}
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
+                  className="hero-media-frame relative w-full rounded-[28px] bg-white border border-[#D7E6F4] p-2 shadow-[0_24px_60px_-28px_rgba(18,54,106,0.26)] transition-transform duration-300 ease-out"
+                  style={{
+                    '--hero-h-mobile': `${heroMedia.mobile.heightPx}px`,
+                    '--hero-h-tablet': `${heroMedia.tablet.heightPx}px`,
+                    '--hero-h-desktop': `${heroMedia.desktop.heightPx}px`,
+                    ...(reducedMotion
+                      ? {}
+                      : {
+                          transform: `translate3d(${parallax.x * -0.35}px, ${parallax.y * -0.35}px, 0)`,
+                        }),
+                  } as React.CSSProperties}
+                >
+                  <div className="relative w-full h-full rounded-[20px] overflow-hidden bg-gradient-to-br from-[#F4F8FC] to-[#E6F0FA]">
                 {/* Crossfading high-resolution story slides */}
                 {slides.map((slide, idx) => {
                   const isActive = idx === activeSlide;
+                  const fitClass =
+                    slide.objectFit === 'contain' ? 'object-contain' : 'object-cover';
                   return (
                     <div
                       key={slide.id}
@@ -414,136 +378,148 @@ export function HeroShowcase({
                       }`}
                     >
                       <div
-                        className={`w-full h-full ${isActive && !reducedMotion && !isPaused ? 'hero-ken-burns' : ''}`}
+                        className={`w-full h-full ${
+                          isActive &&
+                          slide.objectFit === 'cover' &&
+                          !reducedMotion &&
+                          !isPaused
+                            ? 'hero-ken-burns'
+                            : ''
+                        }`}
                         key={`${slide.id}-${isActive ? 'on' : 'off'}`}
                       >
                         <SlideImage
                           src={slide.image}
                           alt={lang === 'bn' ? slide.titleBn : slide.titleEn}
                           fallbackTitle="Peace Therapy Lab"
-                          className={`w-full h-full object-cover ${slide.objectPosition}`}
+                          className={`w-full h-full ${fitClass} ${slide.objectPosition}`}
                         />
                       </div>
                     </div>
                   );
                 })}
 
-                {/* Contrast scrim protecting overlay caption */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-48 bg-gradient-to-t from-[#0D274D]/88 via-[#0D274D]/42 to-transparent"
-                />
-
-                {/* Top-right compact slideshow controls */}
-                <div className="absolute top-3.5 right-3.5 z-30 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => goToSlide(activeSlide - 1)}
-                    aria-label={lang === 'bn' ? 'আগের ছবি' : 'Previous story'}
-                    className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#12366A] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsPaused((p) => !p)}
-                    aria-label={
-                      isPaused
-                        ? lang === 'bn'
-                          ? 'চালু করুন'
-                          : 'Play slideshow'
-                        : lang === 'bn'
-                          ? 'বিরতি দিন'
-                          : 'Pause slideshow'
-                    }
-                    className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#12366A] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
-                  >
-                    {isPaused ? (
-                      <Play className="w-3.5 h-3.5 ml-0.5" />
-                    ) : (
-                      <Pause className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => goToSlide(activeSlide + 1)}
-                    aria-label={lang === 'bn' ? 'পরের ছবি' : 'Next story'}
-                    className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#12366A] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Bottom glassmorphic caption card with subtle parallax counter-shift */}
-                <div
-                  className="absolute inset-x-4 bottom-4 z-30 flex flex-col sm:flex-row sm:items-end justify-between gap-3 transition-transform duration-300 ease-out"
-                  style={
-                    reducedMotion
-                      ? undefined
-                      : {
-                          transform: `translate3d(${parallax.x * 0.45}px, ${parallax.y * 0.35}px, 0)`,
-                        }
-                  }
-                >
-                  <div className="min-w-0">
-                    <p
-                      className="text-xs font-medium text-[#BAE6FD] tabular-nums mb-1"
-                      style={{ fontFamily: 'var(--font-en)' }}
+                {/* Show caption scrim ONLY on clean photos without baked-in poster text */}
+                {!current.hasEmbeddedText && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-t from-[#0D274D]/88 via-[#0D274D]/40 to-transparent"
+                    />
+                    <div
+                      className="absolute inset-x-4 sm:inset-x-5 bottom-4 z-30 transition-transform duration-300 ease-out"
+                      style={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              transform: `translate3d(${parallax.x * 0.35}px, ${parallax.y * 0.25}px, 0)`,
+                            }
+                      }
                     >
-                      0{activeSlide + 1} / 0{slides.length} ·{' '}
-                      {lang === 'bn' ? current.labelBn : current.labelEn}
-                    </p>
-                    <h2 className="text-lg sm:text-xl font-bold text-white leading-snug">
-                      {lang === 'bn' ? current.titleBn : current.titleEn}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-white/88 mt-1 leading-relaxed max-w-md">
-                      {lang === 'bn' ? current.captionBn : current.captionEn}
-                    </p>
-                  </div>
-                </div>
+                      <p
+                        className="text-xs font-medium text-[#BAE6FD] tabular-nums mb-1"
+                        style={{ fontFamily: 'var(--font-en)' }}
+                      >
+                        0{activeSlide + 1} / 0{slides.length} ·{' '}
+                        {lang === 'bn' ? current.labelBn : current.labelEn}
+                      </p>
+                      <h2 className="text-base sm:text-xl font-bold text-white leading-snug">
+                        {lang === 'bn' ? current.titleBn : current.titleEn}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-white/88 mt-0.5 leading-relaxed max-w-md line-clamp-2">
+                        {lang === 'bn' ? current.captionBn : current.captionEn}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Interactive Story Selector Strip with Live Progress Line */}
-            <div
-              role="tablist"
-              aria-label={lang === 'bn' ? 'হিরো গ্যালারি' : 'Featured stories'}
-              className="grid grid-cols-3 gap-2.5 sm:gap-3.5"
-            >
-              {slides.map((slide, idx) => {
-                const isActive = idx === activeSlide;
-                return (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => goToSlide(idx)}
-                    className={`group text-left pt-2.5 pb-1 px-1 transition-colors cursor-pointer min-h-[44px] ${
-                      isActive ? 'text-[#12366A]' : 'text-[#5F738D] hover:text-[#12366A]'
-                    }`}
-                  >
-                    <div className="h-[3px] w-full rounded-full bg-[#D5E4F2] overflow-hidden mb-2">
-                      {isActive && !isPaused && !reducedMotion ? (
-                        <div
-                          key={`prog-${activeSlide}`}
-                          className="h-full w-full bg-[#2563EB] hero-progress-bar"
-                        />
-                      ) : (
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            isActive ? 'w-full bg-[#2563EB]' : 'w-0 group-hover:w-1/3 bg-[#93C5FD]'
-                          }`}
-                        />
-                      )}
-                    </div>
-                    <p className="text-[11px] sm:text-xs font-semibold truncate tabular-nums">
-                      0{idx + 1}. {lang === 'bn' ? slide.labelBn : slide.labelEn}
-                    </p>
-                  </button>
-                );
-              })}
+            {/* Clean External Controls Row — Story Tabs + Prev/Pause/Next (ZERO image overlap) */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-3 pt-0.5">
+              <div
+                role="tablist"
+                aria-label={lang === 'bn' ? 'হিরো গ্যালারি' : 'Featured stories'}
+                className="flex-1 grid grid-cols-3 gap-2 sm:gap-3 min-w-0"
+              >
+                {slides.map((slide, idx) => {
+                  const isActive = idx === activeSlide;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => goToSlide(idx)}
+                      className={`group text-left pt-2 pb-1 transition-colors cursor-pointer min-h-[44px] min-w-0 ${
+                        isActive ? 'text-[#12366A]' : 'text-[#5F738D] hover:text-[#12366A]'
+                      }`}
+                    >
+                      <div className="h-[3px] w-full rounded-full bg-[#D5E4F2] overflow-hidden mb-1.5">
+                        {isActive && !isPaused && !reducedMotion ? (
+                          <div
+                            key={`prog-${activeSlide}`}
+                            className="h-full w-full bg-[#2563EB] hero-progress-bar"
+                          />
+                        ) : (
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              isActive
+                                ? 'w-full bg-[#2563EB]'
+                                : 'w-0 group-hover:w-1/3 bg-[#93C5FD]'
+                            }`}
+                          />
+                        )}
+                      </div>
+                      <p className="text-[11px] sm:text-xs font-semibold truncate tabular-nums">
+                        0{idx + 1}. {lang === 'bn' ? slide.labelBn : slide.labelEn}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-1.5 shrink-0 pb-1">
+                <button
+                  type="button"
+                  onClick={() => goToSlide(activeSlide - 1)}
+                  aria-label={lang === 'bn' ? 'আগের ছবি' : 'Previous story'}
+                  className="w-8 h-8 rounded-full bg-white border border-[#DCE7F2] hover:border-[#2563EB] text-[#12366A] flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPaused((p) => !p)}
+                  aria-label={
+                    isPaused
+                      ? lang === 'bn'
+                        ? 'চালু করুন'
+                        : 'Play slideshow'
+                      : lang === 'bn'
+                        ? 'বিরতি দিন'
+                        : 'Pause slideshow'
+                  }
+                  className="w-8 h-8 rounded-full bg-white border border-[#DCE7F2] hover:border-[#2563EB] text-[#12366A] flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  {isPaused ? (
+                    <Play className="w-3.5 h-3.5 ml-0.5" />
+                  ) : (
+                    <Pause className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goToSlide(activeSlide + 1)}
+                  aria-label={lang === 'bn' ? 'পরের ছবি' : 'Next story'}
+                  className="w-8 h-8 rounded-full bg-white border border-[#DCE7F2] hover:border-[#2563EB] text-[#12366A] flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+              </>
+            )}
           </div>
         </div>
 

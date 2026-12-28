@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -43,19 +43,71 @@ import {
   validateSettingsPayload,
 } from '../lib/validation';
 import {
+  applyTypographyVars,
+  DEFAULT_BN_BODY_FONT,
+  DEFAULT_BN_DISPLAY_FONT,
+  extractCustomFontId,
+  isCustomFontRegistered,
+  parseAndChunkFontFile,
+  readCachedTypography,
+  registerCustomFontFromChunks,
+} from '../lib/fontLoader';
+import {
+  DEFAULT_HERO_MEDIA_CONFIG,
+  extractHeroAssetId,
+  normalizeHeroMediaConfig,
+  optimizeAndChunkHeroImage,
+  readCachedHeroMedia,
+  writeCachedHeroMedia,
+} from '../lib/heroMedia';
+import {
+  applyDomainVerificationMeta,
+  captureMetaCookies,
+  DEFAULT_TRACKING_CONFIG,
+  dispatchTrackedEvent,
+  initGA4,
+  initGTM,
+  initMetaPixel,
+  isEventEnabled,
+  normalizeTrackingConfig,
+  readCachedTrackingConfig,
+  readConsentState,
+  validateTrackingConfigDraft,
+  writeCachedTrackingConfig,
+  writeConsentState,
+} from '../lib/tracking';
+import {
   BOOTSTRAP_ADMIN_EMAIL,
   type AdminRole,
   type Appointment,
   type AppointmentStatus,
   type CustomPage,
+  type HeroDeviceKey,
+  type HeroMediaConfig,
   type Language,
   type NavLinkType,
   type NavMenu,
   type SiteSection,
   type SiteSettings,
+  type TrackedEventLogItem,
+  type TrackingConfig,
+  type TrackingConsentState,
+  type TrackingEventName,
+  type TrackingHealthStatus,
+  type TrackingUserMatchInput,
+  type UploadedFontMeta,
 } from '../types';
 
-export type AdminTab = 'sections' | 'menus' | 'pages' | 'bookings' | 'settings' | 'admins';
+export type AdminTab =
+  | 'sections'
+  | 'heroMedia'
+  | 'menus'
+  | 'pages'
+  | 'fonts'
+  | 'bookings'
+  | 'tracking'
+  | 'settings'
+  | 'admins';
 
 export interface ToastMessage {
   id: number;
@@ -106,6 +158,37 @@ interface AppContextValue {
   deleteCustomPage: (pageId: string) => Promise<boolean>;
   toggleCustomPagePublished: (page: CustomPage) => Promise<boolean>;
   saveSettings: (next: Omit<SiteSettings, 'updatedAt' | 'updatedBy'>) => Promise<boolean>;
+  uploadedFonts: UploadedFontMeta[];
+  fontsLoading: boolean;
+  updateTypography: (patch: {
+    bnDisplayFont?: string;
+    bnBodyFont?: string;
+    applyCustomToEnglish?: boolean;
+  }) => Promise<boolean>;
+  uploadCustomFont: (
+    file: File,
+    label: string,
+    applyTarget: 'both' | 'display' | 'body' | 'all',
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteCustomFont: (fontId: string) => Promise<boolean>;
+  heroMedia: HeroMediaConfig;
+  heroAssetUrls: Record<string, string>;
+  resolveHeroImage: (source?: string) => string;
+  saveHeroMedia: (
+    next: Omit<HeroMediaConfig, 'updatedAt' | 'updatedBy'>,
+  ) => Promise<boolean>;
+  uploadHeroDeviceImage: (
+    file: File,
+    slot: HeroDeviceKey,
+  ) => Promise<{
+    ok: boolean;
+    imageSource?: string;
+    width?: number;
+    height?: number;
+    approxBytes?: number;
+    error?: string;
+  }>;
+  clearHeroDeviceImage: (slot: HeroDeviceKey) => Promise<boolean>;
   submitAppointment: (
     payload: Pick<
       Appointment,
@@ -122,6 +205,31 @@ interface AppContextValue {
   loadAdmins: () => Promise<AdminRole[]>;
   grantAdmin: (uid: string, email: string, label: string) => Promise<boolean>;
   revokeAdmin: (uid: string) => Promise<boolean>;
+  trackingConfig: TrackingConfig;
+  trackingHealth: TrackingHealthStatus;
+  refreshTrackingHealth: () => Promise<TrackingHealthStatus>;
+  saveTrackingConfig: (
+    next: Omit<TrackingConfig, 'updatedAt' | 'updatedBy'>,
+  ) => Promise<boolean>;
+  sendTestTrackingEvent: (
+    override?: Partial<Pick<TrackingConfig, 'pixelId' | 'testEventCode' | 'serverGtmUrl'>>,
+  ) => Promise<{
+    ok: boolean;
+    sentToMeta: boolean;
+    sentToServerGtm: boolean;
+    eventsReceived?: number;
+    skippedReason?: string;
+    error?: string;
+  }>;
+  trackEvent: (
+    eventName: TrackingEventName,
+    customData?: Record<string, string | number>,
+    userMatch?: TrackingUserMatchInput,
+  ) => void;
+  recentTrackEvents: TrackedEventLogItem[];
+  clearRecentTrackEvents: () => void;
+  consentState: TrackingConsentState;
+  setConsentState: (state: 'granted' | 'denied') => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -131,6 +239,10 @@ const LANG_STORAGE_KEY = 'ptl_lang';
 function parsePageSlugFromHash(hash: string): string | null {
   const match = hash.match(/^#\/page\/([a-z0-9\-]+)\/?$/i);
   return match ? match[1].toLowerCase() : null;
+}
+
+function isAdminRouteHash(hash: string): boolean {
+  return /^#\/admin\/?$/i.test(hash.trim());
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -157,11 +269,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return null;
     return parsePageSlugFromHash(window.location.hash);
   });
-  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<SiteSettings>(() => {
+    const cached = readCachedTypography();
+    return cached ? { ...DEFAULT_SETTINGS, ...cached } : DEFAULT_SETTINGS;
+  });
+  const [uploadedFonts, setUploadedFonts] = useState<UploadedFontMeta[]>([]);
+  const [fontsLoading, setFontsLoading] = useState(true);
+  const [heroMedia, setHeroMedia] = useState<HeroMediaConfig>(
+    () => readCachedHeroMedia() || DEFAULT_HERO_MEDIA_CONFIG,
+  );
+  const [heroAssetUrls, setHeroAssetUrls] = useState<Record<string, string>>({});
+  const [trackingConfig, setTrackingConfig] = useState<TrackingConfig>(
+    () => readCachedTrackingConfig() || DEFAULT_TRACKING_CONFIG,
+  );
+  const [trackingHealth, setTrackingHealth] = useState<TrackingHealthStatus>({
+    capiConfigured: false,
+    hasEnvPixelId: false,
+    hasServerGtmEnv: false,
+    graphVersion: 'v21.0',
+    checked: false,
+  });
+  const [consentState, setConsentStateRaw] = useState<TrackingConsentState>(() =>
+    readConsentState(),
+  );
+  const [recentTrackEvents, setRecentTrackEvents] = useState<TrackedEventLogItem[]>([]);
+  const trackingConfigRef = useRef<TrackingConfig>(trackingConfig);
+  const consentStateRef = useRef<TrackingConsentState>(consentState);
+  const lastTrackedRouteRef = useRef<string>('');
+  const scrollDepthFiredRef = useRef<Set<number>>(new Set());
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('sections');
   const [editingSection, setEditingSection] = useState<SiteSection | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  useEffect(() => {
+    trackingConfigRef.current = trackingConfig;
+  }, [trackingConfig]);
+
+  useEffect(() => {
+    consentStateRef.current = consentState;
+  }, [consentState]);
 
   const isBootstrapOwner = useMemo(
     () =>
@@ -173,13 +320,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user],
   );
 
-  // Sync hash changes for custom pages (#/page/<slug>)
+  // Sync hash changes for custom pages (#/page/<slug>) and secret admin route (#/admin)
   useEffect(() => {
-    const handleHashChange = () => {
-      setActivePageSlug(parsePageSlugFromHash(window.location.hash));
+    const syncHash = () => {
+      const hash = window.location.hash;
+      if (isAdminRouteHash(hash)) {
+        setActivePageSlug(null);
+        setAdminDrawerOpen(true);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return;
+      }
+      setActivePageSlug(parsePageSlugFromHash(hash));
     };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
   }, []);
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
@@ -342,6 +497,379 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Load public responsive hero media config once on mount
+  useEffect(() => {
+    let active = true;
+    async function fetchHeroMedia() {
+      try {
+        const snap = await getDoc(doc(db, 'heroMedia', 'main'));
+        if (active && snap.exists()) {
+          const normalized = normalizeHeroMediaConfig(snap.data() as Partial<HeroMediaConfig>);
+          setHeroMedia(normalized);
+          writeCachedHeroMedia(normalized);
+        }
+      } catch {
+        // Stay on cached/default showcase cleanly
+      }
+    }
+    void fetchHeroMedia();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshTrackingHealth = useCallback(async (): Promise<TrackingHealthStatus> => {
+    try {
+      const res = await fetch('/api/tracking/health', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as Partial<TrackingHealthStatus>;
+        const next: TrackingHealthStatus = {
+          capiConfigured: Boolean(data.capiConfigured),
+          hasEnvPixelId: Boolean(data.hasEnvPixelId),
+          hasServerGtmEnv: Boolean(data.hasServerGtmEnv),
+          graphVersion: typeof data.graphVersion === 'string' ? data.graphVersion : 'v21.0',
+          checked: true,
+        };
+        setTrackingHealth(next);
+        return next;
+      }
+    } catch {
+      // Ignore health check errors when backend unreachable
+    }
+    const fallback: TrackingHealthStatus = {
+      capiConfigured: false,
+      hasEnvPixelId: false,
+      hasServerGtmEnv: false,
+      graphVersion: 'v21.0',
+      checked: true,
+    };
+    setTrackingHealth(fallback);
+    return fallback;
+  }, []);
+
+  // Load public non-secret tracking config once on mount and check server CAPI health
+  useEffect(() => {
+    let active = true;
+    async function loadTracking() {
+      try {
+        const snap = await getDoc(doc(db, 'trackingConfig', 'public'));
+        if (active && snap.exists()) {
+          const normalized = normalizeTrackingConfig(snap.data() as Partial<TrackingConfig>);
+          setTrackingConfig(normalized);
+          writeCachedTrackingConfig(normalized);
+        }
+      } catch {
+        // Stay on cached/default config cleanly
+      }
+    }
+    void loadTracking();
+    void refreshTrackingHealth();
+    return () => {
+      active = false;
+    };
+  }, [refreshTrackingHealth]);
+
+  const setConsentState = useCallback((next: 'granted' | 'denied') => {
+    setConsentStateRaw(next);
+    consentStateRef.current = next;
+    writeConsentState(next);
+  }, []);
+
+  const clearRecentTrackEvents = useCallback(() => {
+    setRecentTrackEvents([]);
+  }, []);
+
+  const trackEvent = useCallback(
+    (
+      eventName: TrackingEventName,
+      customData?: Record<string, string | number>,
+      userMatch?: TrackingUserMatchInput,
+    ) => {
+      const cfg = trackingConfigRef.current;
+      const consent = consentStateRef.current;
+      if (cfg.consentBannerEnabled && consent !== 'granted') return;
+      if (!isEventEnabled(cfg, eventName)) return;
+      if (!cfg.pixelEnabled && !cfg.capiEnabled && !cfg.ga4Enabled && !cfg.gtmEnabled) return;
+
+      void dispatchTrackedEvent({
+        config: cfg,
+        eventName,
+        customData,
+        userMatch,
+      }).then((res) => {
+        const label =
+          typeof customData?.content_name === 'string'
+            ? customData.content_name
+            : typeof customData?.content_category === 'string'
+              ? customData.content_category
+              : undefined;
+        setRecentTrackEvents((prev) =>
+          [
+            {
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              eventId: res.eventId,
+              eventName,
+              timestamp: Date.now(),
+              browserSent: res.browserSent,
+              ga4Sent: res.ga4Sent,
+              serverSent: res.serverSent,
+              serverNote: res.serverNote,
+              label,
+            },
+            ...prev,
+          ].slice(0, 25),
+        );
+      });
+    },
+    [],
+  );
+
+  // Initialize Domain Verification meta, Meta Pixel, GA4 & GTM when allowed by consent
+  useEffect(() => {
+    applyDomainVerificationMeta(trackingConfig.domainVerificationCode);
+    const allowed = !trackingConfig.consentBannerEnabled || consentState === 'granted';
+    if (!allowed) return;
+
+    captureMetaCookies();
+    if (trackingConfig.pixelEnabled && trackingConfig.pixelId) {
+      initMetaPixel(trackingConfig.pixelId, trackingConfig.advancedMatching);
+    }
+    if (trackingConfig.ga4Enabled && trackingConfig.ga4MeasurementId) {
+      initGA4(trackingConfig.ga4MeasurementId);
+    }
+    if (trackingConfig.gtmEnabled && trackingConfig.gtmContainerId) {
+      initGTM(trackingConfig.gtmContainerId);
+    }
+  }, [
+    trackingConfig.domainVerificationCode,
+    trackingConfig.consentBannerEnabled,
+    trackingConfig.pixelEnabled,
+    trackingConfig.pixelId,
+    trackingConfig.advancedMatching,
+    trackingConfig.ga4Enabled,
+    trackingConfig.ga4MeasurementId,
+    trackingConfig.gtmEnabled,
+    trackingConfig.gtmContainerId,
+    consentState,
+  ]);
+
+  // Track PageView & custom page ViewContent on initial load and SPA route changes
+  useEffect(() => {
+    const allowed = !trackingConfig.consentBannerEnabled || consentState === 'granted';
+    if (!allowed) return;
+    if (!trackingConfig.pixelEnabled && !trackingConfig.capiEnabled && !trackingConfig.ga4Enabled && !trackingConfig.gtmEnabled) {
+      return;
+    }
+    const routeKey = activePageSlug ? `page:${activePageSlug}` : 'home';
+    if (lastTrackedRouteRef.current === routeKey) return;
+    lastTrackedRouteRef.current = routeKey;
+
+    trackEvent('PageView', {
+      content_name: activePageSlug ? `Page: ${activePageSlug}` : 'Home',
+      content_category: activePageSlug ? 'custom_page' : 'landing',
+    });
+    if (activePageSlug) {
+      trackEvent('ViewContent', {
+        content_name: activePageSlug,
+        content_category: 'custom_page',
+      });
+    }
+  }, [activePageSlug, trackingConfig, consentState, trackEvent]);
+
+  // Global delegated click tracking for every phone (tel:) and WhatsApp link across the site
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = (anchor.getAttribute('href') || '').trim().toLowerCase();
+      if (href.startsWith('tel:')) {
+        trackEvent('Contact', { content_category: 'phone', content_name: 'Phone Call' });
+      } else if (href.includes('wa.me') || href.includes('api.whatsapp.com')) {
+        trackEvent('Contact', { content_category: 'whatsapp', content_name: 'WhatsApp Chat' });
+      }
+    };
+    document.addEventListener('click', onDocClick, true);
+    return () => document.removeEventListener('click', onDocClick, true);
+  }, [trackEvent]);
+
+  // Scroll depth tracking (50% and 90% once per session)
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        ticking = false;
+        const docEl = document.documentElement;
+        const maxScroll = docEl.scrollHeight - window.innerHeight;
+        if (maxScroll <= 100) return;
+        const pct = Math.round((window.scrollY / maxScroll) * 100);
+        for (const threshold of [50, 90]) {
+          if (pct >= threshold && !scrollDepthFiredRef.current.has(threshold)) {
+            scrollDepthFiredRef.current.add(threshold);
+            trackEvent('ScrollDepth', {
+              content_name: `Scroll ${threshold}%`,
+              content_category: 'engagement',
+              depth_percent: threshold,
+            });
+          }
+        }
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [trackEvent]);
+
+  // Resolve any asset:<id> references inside heroMedia into data URLs once
+  useEffect(() => {
+    let active = true;
+    const refs = [
+      heroMedia.desktop.imageSource,
+      heroMedia.tablet.imageSource,
+      heroMedia.mobile.imageSource,
+    ];
+    const needed = Array.from(
+      new Set(
+        refs
+          .map((r) => extractHeroAssetId(r))
+          .filter((id): id is string => Boolean(id && !heroAssetUrls[id])),
+      ),
+    );
+    if (needed.length === 0) return;
+
+    async function loadAssets() {
+      const resolved: Record<string, string> = {};
+      await Promise.all(
+        needed.map(async (assetId) => {
+          try {
+            const snap = await getDocs(
+              query(
+                collection(db, 'heroMedia', 'main', 'assets'),
+                where('assetId', '==', assetId),
+                limit(6),
+              ),
+            );
+            if (snap.empty) return;
+            const rows = snap.docs
+              .map(
+                (d) =>
+                  d.data() as {
+                    index: number;
+                    data: string;
+                    mimeType: string;
+                  },
+              )
+              .sort((a, b) => a.index - b.index);
+            const mime = rows[0]?.mimeType || 'image/webp';
+            resolved[assetId] = `data:${mime};base64,${rows.map((r) => r.data).join('')}`;
+          } catch {
+            // Silently ignore missing asset chunk and fall back cleanly
+          }
+        }),
+      );
+      if (active && Object.keys(resolved).length > 0) {
+        setHeroAssetUrls((prev) => ({ ...prev, ...resolved }));
+      }
+    }
+    void loadAssets();
+    return () => {
+      active = false;
+    };
+  }, [
+    heroMedia.desktop.imageSource,
+    heroMedia.tablet.imageSource,
+    heroMedia.mobile.imageSource,
+    heroAssetUrls,
+  ]);
+
+  // Load uploaded custom font metadata once on mount
+  const fetchUploadedFonts = useCallback(async () => {
+    try {
+      const q = query(collection(db, 'siteFonts'), limit(12));
+      const snap = await getDocs(q);
+      const rows: UploadedFontMeta[] = snap.docs.map((d) => ({
+        ...(d.data() as Omit<UploadedFontMeta, 'id'>),
+        id: d.id,
+      }));
+      rows.sort((a, b) => {
+        const aSec = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const bSec = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return bSec - aSec;
+      });
+      setUploadedFonts(rows);
+    } catch {
+      // Public site falls back cleanly to Google presets
+    } finally {
+      setFontsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchUploadedFonts();
+  }, [fetchUploadedFonts]);
+
+  // Download chunks & register any active custom font via native FontFace API
+  const ensureCustomFontLoaded = useCallback(async (fontKey?: string): Promise<boolean> => {
+    const fontId = extractCustomFontId(fontKey);
+    if (!fontId) return true;
+    if (isCustomFontRegistered(fontId)) return true;
+    try {
+      const chunksSnap = await getDocs(
+        query(collection(db, 'siteFonts', fontId, 'chunks'), limit(10)),
+      );
+      if (chunksSnap.empty) return false;
+      const ordered = chunksSnap.docs
+        .map((d) => d.data() as { index: number; data: string })
+        .sort((a, b) => a.index - b.index)
+        .map((c) => c.data);
+      return await registerCustomFontFromChunks(fontId, ordered);
+    } catch (err) {
+      console.error('Could not load custom font chunks:', err);
+      return false;
+    }
+  }, []);
+
+  // Apply active typography vars immediately and after any custom font finishes loading
+  useEffect(() => {
+    let active = true;
+    const displayKey = settings.bnDisplayFont || DEFAULT_BN_DISPLAY_FONT;
+    const bodyKey = settings.bnBodyFont || DEFAULT_BN_BODY_FONT;
+    const applyEnglish = Boolean(settings.applyCustomToEnglish);
+
+    applyTypographyVars({
+      bnDisplayFont: displayKey,
+      bnBodyFont: bodyKey,
+      applyCustomToEnglish: applyEnglish,
+    });
+
+    const needsDisplayCustom = Boolean(extractCustomFontId(displayKey));
+    const needsBodyCustom = Boolean(extractCustomFontId(bodyKey));
+    if (needsDisplayCustom || needsBodyCustom) {
+      Promise.all([
+        needsDisplayCustom ? ensureCustomFontLoaded(displayKey) : Promise.resolve(true),
+        needsBodyCustom ? ensureCustomFontLoaded(bodyKey) : Promise.resolve(true),
+      ]).then(() => {
+        if (active) {
+          applyTypographyVars({
+            bnDisplayFont: displayKey,
+            bnBodyFont: bodyKey,
+            applyCustomToEnglish: applyEnglish,
+          });
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [
+    settings.bnDisplayFont,
+    settings.bnBodyFont,
+    settings.applyCustomToEnglish,
+    ensureCustomFontLoaded,
+  ]);
 
   // Subscribe to siteSections live sync (public sees visible only; admin sees all)
   useEffect(() => {
@@ -927,6 +1455,389 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user, isAdmin, lang, notify],
   );
 
+  // ---------- Typography & Custom Webfont Management ----------
+  const updateTypography = useCallback(
+    async (patch: {
+      bnDisplayFont?: string;
+      bnBodyFont?: string;
+      applyCustomToEnglish?: boolean;
+    }): Promise<boolean> => {
+      if (!user || !isAdmin) return false;
+      const merged: Omit<SiteSettings, 'updatedAt' | 'updatedBy'> = {
+        ...DEFAULT_SETTINGS,
+        ...settings,
+        bnDisplayFont:
+          patch.bnDisplayFont !== undefined
+            ? patch.bnDisplayFont
+            : settings.bnDisplayFont || DEFAULT_BN_DISPLAY_FONT,
+        bnBodyFont:
+          patch.bnBodyFont !== undefined
+            ? patch.bnBodyFont
+            : settings.bnBodyFont || DEFAULT_BN_BODY_FONT,
+        applyCustomToEnglish:
+          patch.applyCustomToEnglish !== undefined
+            ? patch.applyCustomToEnglish
+            : Boolean(settings.applyCustomToEnglish),
+      };
+
+      const check = validateSettingsPayload(merged);
+      if (!check.ok) {
+        notify(lang === 'bn' ? check.errorBn : check.errorEn, 'error');
+        return false;
+      }
+
+      try {
+        // Preload custom font binary if selected so the UI switches smoothly
+        await Promise.all([
+          ensureCustomFontLoaded(check.data.bnDisplayFont),
+          ensureCustomFontLoaded(check.data.bnBodyFont),
+        ]);
+
+        const ref = doc(db, 'siteSettings', 'main');
+        const existing = await getDoc(ref);
+        if (existing.exists()) {
+          await updateDoc(ref, {
+            bnDisplayFont: check.data.bnDisplayFont,
+            bnBodyFont: check.data.bnBodyFont,
+            applyCustomToEnglish: check.data.applyCustomToEnglish,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        } else {
+          await setDoc(ref, {
+            ...check.data,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        setSettings((prev) => ({
+          ...prev,
+          bnDisplayFont: check.data.bnDisplayFont,
+          bnBodyFont: check.data.bnBodyFont,
+          applyCustomToEnglish: check.data.applyCustomToEnglish,
+        }));
+        notify(
+          lang === 'bn'
+            ? 'পুরো ওয়েবসাইটের ফন্ট আপডেট হয়েছে।'
+            : 'Website font updated.',
+          'success',
+        );
+        return true;
+      } catch (error) {
+        notify(
+          lang === 'bn' ? 'ফন্ট পরিবর্তন সংরক্ষণ করা যায়নি।' : 'Could not save font change.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.WRITE, 'siteSettings/main');
+      }
+    },
+    [user, isAdmin, settings, ensureCustomFontLoaded, lang, notify],
+  );
+
+  const uploadCustomFont = useCallback(
+    async (
+      file: File,
+      label: string,
+      applyTarget: 'both' | 'display' | 'body' | 'all',
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!user || !isAdmin) {
+        return {
+          ok: false,
+          error: lang === 'bn' ? 'অ্যাডমিন অনুমতি প্রয়োজন।' : 'Admin access required.',
+        };
+      }
+
+      const parsed = await parseAndChunkFontFile(file);
+      if (!parsed.ok) {
+        return { ok: false, error: lang === 'bn' ? parsed.errorBn : parsed.errorEn };
+      }
+
+      const cleanLabel = (label.trim() || file.name.replace(/\.(woff2|ttf|otf)$/i, '')).slice(
+        0,
+        80,
+      );
+      const fontId = sanitizeId(`font-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+
+      // Validate that browser can genuinely parse the font file before uploading
+      const previewOk = await registerCustomFontFromChunks(fontId, parsed.chunks);
+      if (!previewOk) {
+        return {
+          ok: false,
+          error:
+            lang === 'bn'
+              ? 'ফন্ট ফাইলটি ব্রাউজার পড়তে পারেনি। সঠিক .woff2 / .ttf / .otf ফাইল দিন।'
+              : 'Could not decode this font file. Please verify it is a valid .woff2, .ttf, or .otf font.',
+        };
+      }
+
+      try {
+        const batch = writeBatch(db);
+        const metaRef = doc(db, 'siteFonts', fontId);
+        batch.set(metaRef, {
+          name: cleanLabel,
+          format: parsed.format,
+          mimeType: parsed.mimeType,
+          chunkCount: parsed.chunks.length,
+          byteSize: parsed.byteSize,
+          createdAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        parsed.chunks.forEach((chunkData, idx) => {
+          const chunkRef = doc(db, 'siteFonts', fontId, 'chunks', `chunk-${idx}`);
+          batch.set(chunkRef, {
+            index: idx,
+            data: chunkData,
+          });
+        });
+        await batch.commit();
+
+        await fetchUploadedFonts();
+
+        const key = `custom:${fontId}`;
+        if (applyTarget === 'display') {
+          await updateTypography({ bnDisplayFont: key });
+        } else if (applyTarget === 'body') {
+          await updateTypography({ bnBodyFont: key });
+        } else if (applyTarget === 'all') {
+          await updateTypography({
+            bnDisplayFont: key,
+            bnBodyFont: key,
+            applyCustomToEnglish: true,
+          });
+        } else {
+          await updateTypography({ bnDisplayFont: key, bnBodyFont: key });
+        }
+
+        notify(
+          lang === 'bn'
+            ? `“${cleanLabel}” ফন্টটি আপলোড ও পুরো সাইটে চালু হয়েছে।`
+            : `“${cleanLabel}” uploaded and applied.`,
+          'success',
+        );
+        return { ok: true };
+      } catch (error) {
+        notify(
+          lang === 'bn'
+            ? 'ফন্ট আপলোড করা যায়নি। আবার চেষ্টা করুন।'
+            : 'Could not upload font. Please try again.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.WRITE, `siteFonts/${fontId}`);
+      }
+    },
+    [user, isAdmin, lang, fetchUploadedFonts, updateTypography, notify],
+  );
+
+  const deleteCustomFont = useCallback(
+    async (fontId: string): Promise<boolean> => {
+      if (!user || !isAdmin) return false;
+      const safeId = sanitizeId(fontId);
+      try {
+        const chunksSnap = await getDocs(
+          query(collection(db, 'siteFonts', safeId, 'chunks'), limit(10)),
+        );
+        const batch = writeBatch(db);
+        chunksSnap.docs.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(db, 'siteFonts', safeId));
+        await batch.commit();
+
+        const customKey = `custom:${safeId}`;
+        if (
+          settings.bnDisplayFont === customKey ||
+          settings.bnBodyFont === customKey
+        ) {
+          await updateTypography({
+            bnDisplayFont:
+              settings.bnDisplayFont === customKey
+                ? DEFAULT_BN_DISPLAY_FONT
+                : settings.bnDisplayFont,
+            bnBodyFont:
+              settings.bnBodyFont === customKey
+                ? DEFAULT_BN_BODY_FONT
+                : settings.bnBodyFont,
+            applyCustomToEnglish:
+              settings.bnDisplayFont === customKey && settings.bnBodyFont === customKey
+                ? false
+                : settings.applyCustomToEnglish,
+          });
+        }
+
+        await fetchUploadedFonts();
+        notify(
+          lang === 'bn' ? 'আপলোড করা ফন্টটি মুছে ফেলা হয়েছে।' : 'Custom font deleted.',
+          'info',
+        );
+        return true;
+      } catch (error) {
+        notify(
+          lang === 'bn' ? 'ফন্টটি মুছতে সমস্যা হয়েছে।' : 'Could not delete font.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.DELETE, `siteFonts/${safeId}`);
+      }
+    },
+    [user, isAdmin, settings, updateTypography, fetchUploadedFonts, lang, notify],
+  );
+
+  // ---------- Responsive Hero Media & YouTube Video CRUD ----------
+  const resolveHeroImage = useCallback(
+    (source?: string): string => {
+      if (!source) return '';
+      const assetId = extractHeroAssetId(source);
+      if (assetId) return heroAssetUrls[assetId] || '';
+      return source;
+    },
+    [heroAssetUrls],
+  );
+
+  const saveHeroMedia = useCallback(
+    async (
+      next: Omit<HeroMediaConfig, 'updatedAt' | 'updatedBy'>,
+    ): Promise<boolean> => {
+      if (!user || !isAdmin) return false;
+      const normalized = normalizeHeroMediaConfig(next);
+      try {
+        await setDoc(doc(db, 'heroMedia', 'main'), {
+          ...normalized,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        setHeroMedia(normalized);
+        writeCachedHeroMedia(normalized);
+        notify(
+          lang === 'bn'
+            ? 'হিরো মিডিয়া সেটিংস সংরক্ষণ করা হয়েছে।'
+            : 'Hero media settings saved.',
+          'success',
+        );
+        return true;
+      } catch (error) {
+        notify(
+          lang === 'bn'
+            ? 'হিরো মিডিয়া সংরক্ষণ করা যায়নি।'
+            : 'Could not save hero media settings.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.WRITE, 'heroMedia/main');
+      }
+    },
+    [user, isAdmin, lang, notify],
+  );
+
+  const deleteSlotChunks = useCallback(
+    async (slot: HeroDeviceKey, keepAssetId?: string) => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'heroMedia', 'main', 'assets'),
+            where('slot', '==', slot),
+            limit(20),
+          ),
+        );
+        const batch = writeBatch(db);
+        let hasDeletes = false;
+        snap.docs.forEach((d) => {
+          const data = d.data() as { assetId?: string };
+          if (!keepAssetId || data.assetId !== keepAssetId) {
+            batch.delete(d.ref);
+            hasDeletes = true;
+          }
+        });
+        if (hasDeletes) {
+          await batch.commit();
+        }
+      } catch {
+        // Non-fatal cleanup error
+      }
+    },
+    [],
+  );
+
+  const uploadHeroDeviceImage: AppContextValue['uploadHeroDeviceImage'] = useCallback(
+    async (file, slot) => {
+      if (!user || !isAdmin) {
+        return {
+          ok: false,
+          error: lang === 'bn' ? 'অ্যাডমিন অনুমতি প্রয়োজন।' : 'Admin access required.',
+        };
+      }
+      const optimized = await optimizeAndChunkHeroImage(file, slot);
+      if (!optimized.ok) {
+        return {
+          ok: false,
+          error: lang === 'bn' ? optimized.errorBn : optimized.errorEn,
+        };
+      }
+
+      const assetId = sanitizeId(
+        `hero-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      );
+      try {
+        const batch = writeBatch(db);
+        optimized.chunks.forEach((chunkData, idx) => {
+          const chunkRef = doc(db, 'heroMedia', 'main', 'assets', `${assetId}-${idx}`);
+          batch.set(chunkRef, {
+            assetId,
+            slot,
+            mimeType: optimized.mimeType,
+            index: idx,
+            data: chunkData,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+
+        setHeroAssetUrls((prev) => ({
+          ...prev,
+          [assetId]: optimized.previewDataUrl,
+        }));
+
+        // Clean up older asset chunks for this same device slot after new ones succeed
+        void deleteSlotChunks(slot, assetId);
+
+        const imageSource = `asset:${assetId}`;
+        notify(
+          lang === 'bn'
+            ? 'ছবিটি অপ্টিমাইজ করে আপলোড হয়েছে। প্রকাশ করতে “সংরক্ষণ করুন” চাপুন।'
+            : 'Image optimized & uploaded. Click Save to publish.',
+          'success',
+        );
+        return {
+          ok: true,
+          imageSource,
+          width: optimized.width,
+          height: optimized.height,
+          approxBytes: optimized.approxBytes,
+        };
+      } catch (error) {
+        notify(
+          lang === 'bn' ? 'ছবি আপলোড করা যায়নি।' : 'Could not upload hero image.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.WRITE, `heroMedia/main/assets/${assetId}`);
+      }
+    },
+    [user, isAdmin, lang, deleteSlotChunks, notify],
+  );
+
+  const clearHeroDeviceImage = useCallback(
+    async (slot: HeroDeviceKey): Promise<boolean> => {
+      if (!user || !isAdmin) return false;
+      await deleteSlotChunks(slot);
+      const next = normalizeHeroMediaConfig({
+        ...heroMedia,
+        [slot]: {
+          ...heroMedia[slot],
+          imageSource: '',
+        },
+      });
+      return saveHeroMedia(next);
+    },
+    [user, isAdmin, deleteSlotChunks, heroMedia, saveHeroMedia],
+  );
+
   const submitAppointment: AppContextValue['submitAppointment'] = useCallback(
     async (payload) => {
       const check = validateAppointmentInput(payload);
@@ -942,6 +1853,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        trackEvent(
+          'Lead',
+          {
+            content_name: check.data.serviceName,
+            content_category: 'appointment_booking',
+          },
+          {
+            phone: check.data.phone,
+            fullName: check.data.parentName,
+          },
+        );
         return { ok: true };
       } catch (error) {
         console.error('Appointment submission failed:', error);
@@ -954,7 +1876,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
     },
-    [lang],
+    [lang, trackEvent],
   );
 
   const loadAppointments = useCallback(async (): Promise<Appointment[]> => {
@@ -1076,6 +1998,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user, isBootstrapOwner, lang, notify],
   );
 
+  const saveTrackingConfig: AppContextValue['saveTrackingConfig'] = useCallback(
+    async (next) => {
+      if (!user || !isAdmin) return false;
+      const check = validateTrackingConfigDraft(next);
+      if (!check.ok) {
+        notify(
+          lang === 'bn' ? check.errorBn || 'তথ্য সঠিক নয়।' : check.errorEn || 'Invalid tracking settings.',
+          'error',
+        );
+        return false;
+      }
+      const normalized = normalizeTrackingConfig(next);
+      try {
+        await setDoc(doc(db, 'trackingConfig', 'public'), {
+          ...normalized,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        setTrackingConfig(normalized);
+        writeCachedTrackingConfig(normalized);
+        lastTrackedRouteRef.current = '';
+        notify(
+          lang === 'bn'
+            ? 'ট্র্যাকিং সেটিংস ক্লাউডে সেভ হয়েছে।'
+            : 'Tracking settings saved to cloud.',
+          'success',
+        );
+        return true;
+      } catch (error) {
+        notify(
+          lang === 'bn' ? 'ট্র্যাকিং সেটিংস সেভ করা যায়নি।' : 'Could not save tracking settings.',
+          'error',
+        );
+        handleFirestoreError(error, OperationType.WRITE, 'trackingConfig/public');
+      }
+    },
+    [user, isAdmin, lang, notify],
+  );
+
+  const sendTestTrackingEvent: AppContextValue['sendTestTrackingEvent'] = useCallback(
+    async (override) => {
+      const cfg = trackingConfigRef.current;
+      const { fbp, fbc } = captureMetaCookies();
+      try {
+        const res = await fetch('/api/tracking/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pixelId: override?.pixelId ?? cfg.pixelId,
+            testEventCode: override?.testEventCode ?? cfg.testEventCode,
+            serverGtmUrl: override?.serverGtmUrl ?? cfg.serverGtmUrl,
+            eventSourceUrl: window.location.href,
+            fbp,
+            fbc,
+            customData: { content_name: 'Admin Test Event', content_category: 'diagnostics' },
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          sentToMeta?: boolean;
+          sentToServerGtm?: boolean;
+          eventsReceived?: number;
+          skippedReason?: string;
+          error?: string;
+        };
+        return {
+          ok: Boolean(data.ok),
+          sentToMeta: Boolean(data.sentToMeta),
+          sentToServerGtm: Boolean(data.sentToServerGtm),
+          eventsReceived: data.eventsReceived,
+          skippedReason: data.skippedReason,
+          error: data.error,
+        };
+      } catch {
+        return {
+          ok: false,
+          sentToMeta: false,
+          sentToServerGtm: false,
+          error: 'network_error',
+        };
+      }
+    },
+    [],
+  );
+
   const value: AppContextValue = {
     lang,
     setLang,
@@ -1119,6 +2126,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteCustomPage,
     toggleCustomPagePublished,
     saveSettings,
+    uploadedFonts,
+    fontsLoading,
+    updateTypography,
+    uploadCustomFont,
+    deleteCustomFont,
+    heroMedia,
+    heroAssetUrls,
+    resolveHeroImage,
+    saveHeroMedia,
+    uploadHeroDeviceImage,
+    clearHeroDeviceImage,
     submitAppointment,
     loadAppointments,
     updateAppointment,
@@ -1126,6 +2144,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     loadAdmins,
     grantAdmin,
     revokeAdmin,
+    trackingConfig,
+    trackingHealth,
+    refreshTrackingHealth,
+    saveTrackingConfig,
+    sendTestTrackingEvent,
+    trackEvent,
+    recentTrackEvents,
+    clearRecentTrackEvents,
+    consentState,
+    setConsentState,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

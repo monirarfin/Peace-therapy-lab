@@ -1,4 +1,5 @@
-import { Globe, Mail, MapPin, Phone, ShieldCheck, MessageCircle, Clock } from 'lucide-react';
+import { useRef } from 'react';
+import { Globe, Mail, MapPin, Phone, MessageCircle, Clock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ASSETS } from '../data/defaultContent';
 import { buildWhatsAppUrl, isSafeHref } from '../lib/validation';
@@ -11,12 +12,27 @@ export function Footer() {
     navMenus,
     navigateTo,
     goHome,
-    user,
-    isAdmin,
-    signIn,
-    signOut,
     setAdminDrawerOpen,
   } = useApp();
+
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
+  const handleBrandTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 3) {
+      tapCountRef.current = 0;
+      setAdminDrawerOpen(true);
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      if (tapCountRef.current === 1) {
+        goHome();
+      }
+      tapCountRef.current = 0;
+    }, 650);
+  };
 
   const quickLinks = navMenus.filter((m) => m.visible && m.linkType !== 'none').slice(0, 6);
 
@@ -35,7 +51,7 @@ export function Footer() {
           <div className="space-y-4">
             <button
               type="button"
-              onClick={goHome}
+              onClick={handleBrandTap}
               className="flex items-center gap-3 text-left cursor-pointer"
             >
               <img
@@ -179,43 +195,6 @@ export function Footer() {
               <Globe className="w-3.5 h-3.5" />
               {lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}
             </button>
-
-            {isAdmin ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAdminDrawerOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-[#BAE6FD] hover:text-white transition-colors cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Console'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="hover:text-white transition-colors cursor-pointer"
-                >
-                  {lang === 'bn' ? 'সাইন আউট' : 'Sign Out'}
-                </button>
-              </>
-            ) : user ? (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-              >
-                {lang === 'bn' ? 'সাইন আউট' : 'Sign Out'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void signIn()}
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {lang === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
-              </button>
-            )}
           </div>
         </div>
       </div>

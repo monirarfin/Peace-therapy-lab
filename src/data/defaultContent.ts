@@ -37,6 +37,9 @@ export const DEFAULT_SETTINGS: Omit<SiteSettings, 'updatedAt' | 'updatedBy'> = {
   announcementBn: 'প্রতিটি শিশুর একটি নিজস্ব কণ্ঠস্বর আছে — চলুন তাদের শুনতে, বলতে ও যুক্ত হতে সাহায্য করি।',
   announcementEn: 'Every child has a voice — let us support them to hear, speak, and connect.',
   logoUrl: '',
+  bnDisplayFont: 'baloo-da-2',
+  bnBodyFont: 'mina',
+  applyCustomToEnglish: false,
   seeded: false,
 };
 

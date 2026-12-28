@@ -136,6 +136,9 @@ export function validateSettingsPayload(
         }
         return '';
       })(),
+      bnDisplayFont: clampStr(input.bnDisplayFont || 'baloo-da-2', 120) || 'baloo-da-2',
+      bnBodyFont: clampStr(input.bnBodyFont || 'mina', 120) || 'mina',
+      applyCustomToEnglish: Boolean(input.applyCustomToEnglish),
       seeded: Boolean(input.seeded),
     },
   };

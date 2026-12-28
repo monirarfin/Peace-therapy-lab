@@ -20,6 +20,9 @@ import {
   FilePlus2,
 } from 'lucide-react';
 import { useApp, type AdminTab } from '../../context/AppContext';
+import { FontManagerPanel } from './FontManagerPanel';
+import { HeroMediaPanel } from './HeroMediaPanel';
+import { TrackingPanel } from './TrackingPanel';
 import {
   ASSETS,
   createEmptyCustomPage,
@@ -336,9 +339,12 @@ export function AdminDrawer({
               {(
                 [
                   { id: 'sections', bn: 'সেকশনসমূহ', en: 'Sections' },
+                  { id: 'heroMedia', bn: 'হিরো মিডিয়া', en: 'Hero Media' },
                   { id: 'menus', bn: 'মেনু ও সাবমেনু', en: 'Menus' },
                   { id: 'pages', bn: 'পেইজসমূহ', en: 'Pages' },
+                  { id: 'fonts', bn: 'ফন্ট', en: 'Fonts' },
                   { id: 'bookings', bn: 'বুকিং ইনবক্স', en: 'Bookings' },
+                  { id: 'tracking', bn: 'ট্র্যাকিং', en: 'Tracking' },
                   { id: 'settings', bn: 'ক্লিনিক সেটিংস', en: 'Settings' },
                   ...(isBootstrapOwner
                     ? [{ id: 'admins' as const, bn: 'অ্যাডমিন দল', en: 'Admins' }]
@@ -563,6 +569,9 @@ export function AdminDrawer({
                   </div>
                 </div>
               )}
+
+              {/* ---------- HERO MEDIA TAB ---------- */}
+              {activeAdminTab === 'heroMedia' && <HeroMediaPanel />}
 
               {/* ---------- MENUS & SUBMENUS TAB ---------- */}
               {activeAdminTab === 'menus' && (
@@ -949,6 +958,12 @@ export function AdminDrawer({
                   )}
                 </div>
               )}
+
+              {/* ---------- FONTS TAB ---------- */}
+              {activeAdminTab === 'fonts' && <FontManagerPanel />}
+
+              {/* ---------- TRACKING TAB ---------- */}
+              {activeAdminTab === 'tracking' && <TrackingPanel />}
 
               {/* ---------- BOOKINGS TAB ---------- */}
               {activeAdminTab === 'bookings' && (

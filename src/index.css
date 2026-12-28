@@ -159,6 +159,100 @@ body {
   -webkit-mask-image: radial-gradient(ellipse 75% 70% at 30% 25%, #000 0%, transparent 80%);
 }
 
+.hero-media-frame {
+  height: var(--hero-h-mobile, 320px);
+}
+
+@media (min-width: 640px) {
+  .hero-media-frame {
+    height: var(--hero-h-tablet, 400px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .hero-media-frame {
+    height: var(--hero-h-desktop, 465px);
+  }
+}
+
+/* Living calm header wordmark — sensory-friendly staggered breath & gentle smile arc */
+@keyframes brandWordEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes brandWordBreathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -1.75px, 0) scale(1.018);
+  }
+}
+
+@keyframes brandSmileDraw {
+  from {
+    stroke-dashoffset: 180;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0.85;
+  }
+}
+
+.brand-word {
+  display: inline-block;
+  will-change: transform, opacity;
+  animation:
+    brandWordEnter 0.6s cubic-bezier(0.22, 1, 0.36, 1) both,
+    brandWordBreathe 7.2s ease-in-out infinite;
+}
+
+.brand-word-1 {
+  animation-delay: 0.04s, 0.8s;
+}
+
+.brand-word-2 {
+  animation-delay: 0.14s, 1.35s;
+}
+
+.brand-word-3 {
+  animation-delay: 0.24s, 1.9s;
+}
+
+.brand-smile-path {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 180;
+  animation: brandSmileDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+}
+
+.brand-trigger:hover .brand-word,
+.brand-trigger:focus-visible .brand-word {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-trigger:hover .brand-logo-badge,
+.brand-trigger:focus-visible .brand-logo-badge {
+  transform: rotate(-4deg) scale(1.05);
+}
+
+.brand-logo-badge {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.brand-trigger:hover .brand-smile-path,
+.brand-trigger:focus-visible .brand-smile-path {
+  opacity: 1 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -170,9 +264,15 @@ body {
   .hero-aura-drift,
   .hero-fade-up,
   .hero-fade-up-delay-1,
-  .hero-fade-up-delay-2 {
+  .hero-fade-up-delay-2,
+  .brand-word,
+  .brand-smile-path {
     animation: none !important;
     transition: none !important;
+  }
+  .brand-smile-path {
+    stroke-dashoffset: 0 !important;
+    opacity: 0.85 !important;
   }
 }
 
