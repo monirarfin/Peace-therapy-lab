@@ -13,6 +13,14 @@ import {
   Video,
   Clock,
   X,
+  MessageSquare,
+  Printer,
+  Bell,
+  CalendarClock,
+  TrendingUp,
+  BookOpen,
+  ClipboardList,
+  Wallet,
 } from 'lucide-react';
 import {
   collection,
@@ -21,6 +29,7 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -34,7 +43,20 @@ import {
   parseCitations,
   parseTelehealthQueryFromHash,
 } from '../../lib/telehealth';
+import {
+  downloadSessionIcsReminder,
+  printApprovedPrescriptionPdf,
+  printPaymentReceiptPdf,
+} from '../../lib/telehealthPrint';
+import { buildWhatsAppUrl } from '../../lib/validation';
 import { VideoRoomModal } from './VideoRoomModal';
+import { ChildProgressPanel } from './ChildProgressPanel';
+import { SessionMessagesModal } from './SessionMessagesModal';
+import { SlotManagerPanel } from './SlotManagerPanel';
+import { SoapHistoryModal } from './SoapHistoryModal';
+import { ExerciseLibraryPanel } from './ExerciseLibraryPanel';
+import { PayoutReportPanel } from './PayoutReportPanel';
+import { AssignedExercisesModal } from './AssignedExercisesModal';
 import type {
   ClinicalActionPlan,
   ResearchCitation,
@@ -42,20 +64,26 @@ import type {
   TelehealthConfig,
   TelehealthSession,
   TherapistProfile,
+  TherapistSlot,
 } from '../../types';
 
 export function TelehealthPortal() {
-  const { lang, user, isAdmin, signIn, goHome, notify } = useApp();
+  const { lang, user, isAdmin, settings, signIn, goHome, notify } = useApp();
 
   const [config, setConfig] = useState<TelehealthConfig>(DEFAULT_TELEHEALTH_CONFIG);
   const [therapists, setTherapists] = useState<TherapistProfile[]>([]);
   const [patientSessions, setPatientSessions] = useState<TelehealthSession[]>([]);
   const [therapistSessions, setTherapistSessions] = useState<TelehealthSession[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'book' | 'my_sessions' | 'therapist_desk'>('book');
+  const [viewMode, setViewMode] = useState<'book' | 'my_sessions' | 'child_profile' | 'therapist_desk'>('book');
+  const [deskTab, setDeskTab] = useState<'sessions' | 'slots' | 'exercises' | 'payouts'>('sessions');
+  const [linkedTherapistProfile, setLinkedTherapistProfile] = useState<TherapistProfile | null>(null);
 
-  // Booking form modal
+  // Booking form modal + live open slots
   const [selectedTherapist, setSelectedTherapist] = useState<TherapistProfile | null>(null);
+  const [openSlots, setOpenSlots] = useState<TherapistSlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedSlotId, setSelectedSlotId] = useState('');
   const [bookingForm, setBookingForm] = useState({
     patientName: '',
     childName: '',
@@ -75,6 +103,26 @@ export function TelehealthPortal() {
     session: TelehealthSession;
     role: 'patient' | 'therapist' | 'admin';
   } | null>(null);
+
+  // Follow-up chat modal
+  const [chatSession, setChatSession] = useState<{
+    session: TelehealthSession;
+    role: 'patient' | 'therapist' | 'admin';
+  } | null>(null);
+
+  // Assigned home exercises modal (patient)
+  const [exerciseSession, setExerciseSession] = useState<TelehealthSession | null>(null);
+
+  // SOAP note & patient history modal (therapist)
+  const [soapSession, setSoapSession] = useState<TelehealthSession | null>(null);
+
+  // Reschedule request modal (patient)
+  const [rescheduleSession, setRescheduleSession] = useState<TelehealthSession | null>(null);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    requestedSlot: '',
+    rescheduleReason: '',
+  });
+  const [submittingReschedule, setSubmittingReschedule] = useState(false);
 
   // Approved prescription viewer modal (patient)
   const [viewingRx, setViewingRx] = useState<{
@@ -110,29 +158,78 @@ export function TelehealthPortal() {
     if (!user) {
       setPatientSessions([]);
       setTherapistSessions([]);
+      setLinkedTherapistProfile(null);
       return;
     }
+    const lowerEmail = (user.email || '').toLowerCase();
     try {
-      const [pSnap, tSnap] = await Promise.all([
+      // Gmail Auto-Linking: find any therapist profile matching verified email or UID
+      let myTherapist: TherapistProfile | null = null;
+      if (lowerEmail && user.emailVerified) {
+        const matchByEmail = await getDocs(
+          query(collection(db, 'therapists'), where('email', '==', lowerEmail)),
+        ).catch(() => null);
+        if (matchByEmail && !matchByEmail.empty) {
+          const d = matchByEmail.docs[0];
+          const data = d.data() as Omit<TherapistProfile, 'id'>;
+          myTherapist = { id: d.id, ...data };
+          if (!data.therapistUid) {
+            await updateDoc(doc(db, 'therapists', d.id), {
+              therapistUid: user.uid,
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            }).catch(() => undefined);
+            myTherapist = { ...myTherapist, therapistUid: user.uid };
+          }
+        }
+      }
+      if (!myTherapist) {
+        const matchByUid = await getDocs(
+          query(collection(db, 'therapists'), where('therapistUid', '==', user.uid)),
+        ).catch(() => null);
+        if (matchByUid && !matchByUid.empty) {
+          const d = matchByUid.docs[0];
+          myTherapist = { id: d.id, ...(d.data() as Omit<TherapistProfile, 'id'>) };
+        }
+      }
+      setLinkedTherapistProfile(myTherapist);
+
+      const [pSnap, tByUidSnap, tByEmailSnap] = await Promise.all([
         getDocs(
           query(collection(db, 'telehealthSessions'), where('patientUid', '==', user.uid)),
         ).catch(() => null),
         getDocs(
           query(collection(db, 'telehealthSessions'), where('therapistUid', '==', user.uid)),
         ).catch(() => null),
+        lowerEmail && user.emailVerified
+          ? getDocs(
+              query(collection(db, 'telehealthSessions'), where('therapistEmail', '==', lowerEmail)),
+            ).catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (pSnap) {
         setPatientSessions(
           pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TelehealthSession, 'id'>) })),
         );
       }
-      if (tSnap) {
-        const list = tSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<TelehealthSession, 'id'>),
-        }));
-        setTherapistSessions(list);
+
+      const merged = new Map<string, TelehealthSession>();
+      for (const snap of [tByUidSnap, tByEmailSnap]) {
+        if (!snap) continue;
+        for (const d of snap.docs) {
+          const data = { id: d.id, ...(d.data() as Omit<TelehealthSession, 'id'>) };
+          merged.set(d.id, data);
+          if (!data.therapistUid && lowerEmail && (data.therapistEmail || '').toLowerCase() === lowerEmail) {
+            void updateDoc(doc(db, 'telehealthSessions', d.id), {
+              therapistUid: user.uid,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined);
+          }
+        }
       }
+      setTherapistSessions(
+        Array.from(merged.values()).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt)),
+      );
     } catch {
       // Non-fatal
     }
@@ -151,6 +248,40 @@ export function TelehealthPortal() {
     }
     void loadUserSessions();
   }, [user]);
+
+  // Load live open slots whenever booking modal opens for a therapist
+  useEffect(() => {
+    if (!selectedTherapist) {
+      setOpenSlots([]);
+      setSelectedSlotId('');
+      return;
+    }
+    let active = true;
+    setLoadingSlots(true);
+    void (async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'therapistSlots'),
+            where('therapistId', '==', selectedTherapist.id),
+            where('status', '==', 'open'),
+          ),
+        );
+        if (!active) return;
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<TherapistSlot, 'id'>) }))
+          .sort((a, b) => a.isoSlot.localeCompare(b.isoSlot));
+        setOpenSlots(list);
+      } catch {
+        if (active) setOpenSlots([]);
+      } finally {
+        if (active) setLoadingSlots(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedTherapist]);
 
   // Verify SSLCommerz return callback params on load
   useEffect(() => {
@@ -208,7 +339,17 @@ export function TelehealthPortal() {
     }
   }, [user, lang, notify]);
 
-  const isTherapistUser = therapistSessions.length > 0 || therapists.some((t) => user && t.therapistUid === user.uid);
+  const isTherapistUser =
+    Boolean(linkedTherapistProfile) ||
+    therapistSessions.length > 0 ||
+    therapists.some(
+      (t) =>
+        user &&
+        (t.therapistUid === user.uid ||
+          (user.emailVerified &&
+            Boolean(t.email) &&
+            t.email.toLowerCase() === (user.email || '').toLowerCase())),
+    );
 
   const handleBookSession = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,7 +358,9 @@ export function TelehealthPortal() {
       return;
     }
     if (!selectedTherapist) return;
-    if (!bookingForm.childName.trim() || !bookingForm.phone.trim() || !bookingForm.scheduledAt.trim()) {
+    const chosenSlot = openSlots.find((s) => s.id === selectedSlotId) || null;
+    const finalScheduledAt = chosenSlot ? chosenSlot.isoSlot : bookingForm.scheduledAt.trim();
+    if (!bookingForm.childName.trim() || !bookingForm.phone.trim() || !finalScheduledAt) {
       notify(
         lang === 'bn' ? 'শিশুর নাম, ফোন ও সময় নির্বাচন করুন।' : 'Fill child name, phone, and preferred slot.',
         'error',
@@ -229,7 +372,7 @@ export function TelehealthPortal() {
     try {
       const sessionId = `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const channelName = `ptl_${sessionId.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      await setDoc(doc(db, 'telehealthSessions', sessionId), {
+      const sessionPayload = {
         patientUid: user.uid,
         patientEmail: (user.email || '').toLowerCase(),
         patientName: (bookingForm.patientName || user.displayName || 'Parent').trim().slice(0, 100),
@@ -239,10 +382,12 @@ export function TelehealthPortal() {
         concernNotes: bookingForm.concernNotes.trim().slice(0, 1000),
         therapistId: selectedTherapist.id,
         therapistUid: selectedTherapist.therapistUid || '',
+        therapistEmail: (selectedTherapist.email || '').toLowerCase(),
         therapistNameBn: selectedTherapist.nameBn,
         therapistNameEn: selectedTherapist.nameEn,
-        scheduledAt: bookingForm.scheduledAt.trim().slice(0, 40),
-        durationMin: selectedTherapist.durationMin || config.defaultDurationMin || 40,
+        scheduledAt: finalScheduledAt.slice(0, 40),
+        slotId: chosenSlot ? chosenSlot.id : '',
+        durationMin: chosenSlot?.durationMin || selectedTherapist.durationMin || config.defaultDurationMin || 40,
         feeBdt: selectedTherapist.feeBdt,
         currency: config.currency || 'BDT',
         channelName,
@@ -254,8 +399,30 @@ export function TelehealthPortal() {
         prescriptionApproved: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+
+      if (chosenSlot) {
+        // Atomic transaction prevents double-booking if two parents tap the same slot simultaneously
+        await runTransaction(db, async (tx) => {
+          const slotRef = doc(db, 'therapistSlots', chosenSlot.id);
+          const slotSnap = await tx.get(slotRef);
+          if (!slotSnap.exists() || slotSnap.data()?.status !== 'open') {
+            throw new Error('SLOT_TAKEN');
+          }
+          tx.update(slotRef, {
+            status: 'booked',
+            bookedSessionId: sessionId,
+            bookedByUid: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(doc(db, 'telehealthSessions', sessionId), sessionPayload);
+        });
+      } else {
+        await setDoc(doc(db, 'telehealthSessions', sessionId), sessionPayload);
+      }
+
       setSelectedTherapist(null);
+      setSelectedSlotId('');
       setBookingForm({
         patientName: user.displayName || '',
         childName: '',
@@ -272,8 +439,18 @@ export function TelehealthPortal() {
           : 'Session reserved. Complete SSLCommerz payment to unlock your video room.',
         'success',
       );
-    } catch {
-      notify(lang === 'bn' ? 'বুকিং সংরক্ষণ করা যায়নি।' : 'Could not create booking.', 'error');
+    } catch (err) {
+      const taken = err instanceof Error && err.message === 'SLOT_TAKEN';
+      notify(
+        taken
+          ? lang === 'bn'
+            ? 'দুঃখিত, এই স্লটটি এইমাত্র অন্য একজন বুক করেছেন। অন্য একটি সময় বেছে নিন।'
+            : 'Sorry, this slot was just booked. Please pick another time.'
+          : lang === 'bn'
+            ? 'বুকিং সংরক্ষণ করা যায়নি।'
+            : 'Could not create booking.',
+        'error',
+      );
     } finally {
       setCreating(false);
     }
@@ -349,6 +526,69 @@ export function TelehealthPortal() {
       );
     }
   };
+
+  const handleSubmitReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleSession || !rescheduleForm.requestedSlot.trim()) return;
+    setSubmittingReschedule(true);
+    try {
+      await updateDoc(doc(db, 'telehealthSessions', rescheduleSession.id), {
+        rescheduleStatus: 'requested',
+        requestedSlot: rescheduleForm.requestedSlot.trim().slice(0, 40),
+        rescheduleReason: rescheduleForm.rescheduleReason.trim().slice(0, 300),
+        updatedAt: serverTimestamp(),
+      });
+      setRescheduleSession(null);
+      setRescheduleForm({ requestedSlot: '', rescheduleReason: '' });
+      await loadUserSessions();
+      notify(
+        lang === 'bn'
+          ? 'সময় পরিবর্তনের অনুরোধ পাঠানো হয়েছে। থেরাপিস্ট অনুমোদন করলে আপডেট দেখতে পাবেন।'
+          : 'Reschedule request sent to your specialist.',
+        'success',
+      );
+    } catch {
+      notify(
+        lang === 'bn' ? 'অনুরোধ পাঠানো যায়নি। আবার চেষ্টা করুন।' : 'Could not send reschedule request.',
+        'error',
+      );
+    } finally {
+      setSubmittingReschedule(false);
+    }
+  };
+
+  const handleRescheduleDecision = async (
+    sess: TelehealthSession,
+    decision: 'approved' | 'declined',
+  ) => {
+    try {
+      await updateDoc(doc(db, 'telehealthSessions', sess.id), {
+        rescheduleStatus: decision,
+        ...(decision === 'approved' && sess.requestedSlot
+          ? { scheduledAt: sess.requestedSlot }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
+      await loadUserSessions();
+      notify(
+        decision === 'approved'
+          ? lang === 'bn'
+            ? 'নতুন সময় অনুমোদন করা হয়েছে।'
+            : 'New slot approved.'
+          : lang === 'bn'
+            ? 'সময় পরিবর্তনের অনুরোধ প্রত্যাখ্যান করা হয়েছে।'
+            : 'Reschedule request declined.',
+        'success',
+      );
+    } catch {
+      notify(
+        lang === 'bn' ? 'সিদ্ধান্ত সংরক্ষণ করা যায়নি।' : 'Could not update reschedule status.',
+        'error',
+      );
+    }
+  };
+
+  const clinicName = lang === 'bn' ? settings.clinicNameBn : settings.clinicNameEn;
 
   return (
     <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
@@ -437,6 +677,18 @@ export function TelehealthPortal() {
           {lang === 'bn'
             ? `আমার সেশনসমূহ (${patientSessions.length})`
             : `My Sessions (${patientSessions.length})`}
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('child_profile')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-sm font-medium cursor-pointer transition-colors ${
+            viewMode === 'child_profile'
+              ? 'bg-[#12366A] text-white'
+              : 'bg-white border border-[#DCE7F2] text-[#334863] hover:bg-[#EEF5FB]'
+          }`}
+        >
+          <TrendingUp className="w-4 h-4" />
+          {lang === 'bn' ? 'সন্তানের প্রোফাইল ও প্রোগ্রেস' : 'Child Progress'}
         </button>
         {(isTherapistUser || isAdmin) && (
           <button
@@ -566,73 +818,192 @@ export function TelehealthPortal() {
             <div className="space-y-3">
               {patientSessions.map((sess) => {
                 const isPaid = sess.paymentStatus === 'paid' || Boolean(verifiedReceipts[sess.id]);
+                const whatsappReminderUrl = settings.whatsapp
+                  ? buildWhatsAppUrl(
+                      settings.whatsapp,
+                      lang === 'bn'
+                        ? `আসসালামু আলাইকুম, ${sess.childName}-এর অনলাইন ভিডিও থেরাপি সেশন (${sess.scheduledAt}, থেরাপিস্ট: ${sess.therapistNameBn}) সম্পর্কে রিমাইন্ডার বা সহায়তা চাই।`
+                        : `Hello, requesting a reminder/update for ${sess.childName}'s video therapy session on ${sess.scheduledAt} with ${sess.therapistNameEn}.`,
+                    )
+                  : '';
                 return (
                   <div
                     key={sess.id}
-                    className="p-5 rounded-3xl bg-white border border-[#DCE7F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="p-5 rounded-3xl bg-white border border-[#DCE7F2] space-y-4"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-[#12366A]">
-                          {lang === 'bn' ? sess.therapistNameBn : sess.therapistNameEn}
-                        </h3>
-                        <span
-                          className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
-                            isPaid
-                              ? 'bg-[#F0FDF4] text-[#15803D]'
-                              : 'bg-[#FFF7ED] text-[#C2410C]'
-                          }`}
-                        >
-                          {isPaid
-                            ? lang === 'bn'
-                              ? 'পেমেন্ট নিশ্চিত'
-                              : 'Paid'
-                            : lang === 'bn'
-                              ? 'পেমেন্ট বাকি'
-                              : 'Payment Pending'}
-                        </span>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-bold text-[#12366A]">
+                            {lang === 'bn' ? sess.therapistNameBn : sess.therapistNameEn}
+                          </h3>
+                          <span
+                            className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
+                              isPaid
+                                ? 'bg-[#F0FDF4] text-[#15803D]'
+                                : 'bg-[#FFF7ED] text-[#C2410C]'
+                            }`}
+                          >
+                            {isPaid
+                              ? lang === 'bn'
+                                ? 'পেমেন্ট নিশ্চিত'
+                                : 'Paid'
+                              : lang === 'bn'
+                                ? 'পেমেন্ট বাকি'
+                                : 'Payment Pending'}
+                          </span>
+                          {sess.rescheduleStatus && sess.rescheduleStatus !== 'none' && (
+                            <span
+                              className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
+                                sess.rescheduleStatus === 'requested'
+                                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                                  : sess.rescheduleStatus === 'approved'
+                                    ? 'bg-[#F0FDF4] text-[#15803D]'
+                                    : 'bg-[#FEE2E2] text-[#B91C1C]'
+                              }`}
+                            >
+                              {sess.rescheduleStatus === 'requested'
+                                ? lang === 'bn'
+                                  ? `রিশিডিউল অপেক্ষমাণ (${sess.requestedSlot || ''})`
+                                  : `Reschedule Pending (${sess.requestedSlot || ''})`
+                                : sess.rescheduleStatus === 'approved'
+                                  ? lang === 'bn'
+                                    ? 'নতুন সময় অনুমোদিত'
+                                    : 'Reschedule Approved'
+                                  : lang === 'bn'
+                                    ? 'রিশিডিউল প্রত্যাখ্যাত'
+                                    : 'Reschedule Declined'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#5F738D] tabular-nums">
+                          {sess.childName} ({sess.childAge}) · {sess.scheduledAt} · ৳{sess.feeBdt}
+                        </p>
                       </div>
-                      <p className="text-xs text-[#5F738D] tabular-nums">
-                        {sess.childName} ({sess.childAge}) · {sess.scheduledAt} · ৳{sess.feeBdt}
-                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {!isPaid ? (
+                          <button
+                            type="button"
+                            disabled={payingSessionId === sess.id}
+                            onClick={() => void handlePaySslCommerz(sess)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs sm:text-sm font-medium disabled:opacity-60 cursor-pointer"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            {payingSessionId === sess.id
+                              ? lang === 'bn'
+                                ? 'গেটওয়ে খুলছে...'
+                                : 'Opening...'
+                              : lang === 'bn'
+                                ? 'SSLCommerz দিয়ে পে করুন'
+                                : 'Pay via SSLCommerz'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveCall({ session: sess, role: 'patient' })}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-medium cursor-pointer"
+                          >
+                            <Video className="w-4 h-4" />
+                            {lang === 'bn' ? 'ভিডিও কলে যুক্ত হন' : 'Join Video Call'}
+                          </button>
+                        )}
+
+                        {sess.prescriptionApproved && (
+                          <button
+                            type="button"
+                            onClick={() => void openApprovedPrescription(sess)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-xs sm:text-sm font-medium hover:bg-[#DBEAFE] cursor-pointer"
+                          >
+                            <FileText className="w-4 h-4" />
+                            {lang === 'bn' ? 'প্রেসক্রিপশন দেখুন' : 'View Care Plan'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {!isPaid ? (
+                    {/* Patient Portal Utilities: Follow-up Chat, Receipt PDF, Reminder (.ics/WhatsApp), Reschedule */}
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#EEF5FB]">
+                      <button
+                        type="button"
+                        onClick={() => setChatSession({ session: sess, role: 'patient' })}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-xs font-medium text-[#12366A] hover:bg-[#EEF5FB] cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-[#2563EB]" />
+                        {lang === 'bn' ? 'ফলো-আপ মেসেজ' : 'Follow-Up Chat'}
+                      </button>
+
+                      {isPaid && (
                         <button
                           type="button"
-                          disabled={payingSessionId === sess.id}
-                          onClick={() => void handlePaySslCommerz(sess)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs sm:text-sm font-medium disabled:opacity-60 cursor-pointer"
+                          onClick={() =>
+                            printPaymentReceiptPdf({
+                              session: sess,
+                              lang,
+                              clinicName,
+                              clinicPhone: settings.phone,
+                              paidLabel: lang === 'bn' ? 'পরিশোধিত (Verified)' : 'Paid (Verified)',
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-xs font-medium text-[#12366A] hover:bg-[#EEF5FB] cursor-pointer"
                         >
-                          <CreditCard className="w-4 h-4" />
-                          {payingSessionId === sess.id
-                            ? lang === 'bn'
-                              ? 'গেটওয়ে খুলছে...'
-                              : 'Opening...'
-                            : lang === 'bn'
-                              ? 'SSLCommerz দিয়ে পে করুন'
-                              : 'Pay via SSLCommerz'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setActiveCall({ session: sess, role: 'patient' })}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-medium cursor-pointer"
-                        >
-                          <Video className="w-4 h-4" />
-                          {lang === 'bn' ? 'ভিডিও কলে যুক্ত হন' : 'Join Video Call'}
+                          <Printer className="w-3.5 h-3.5 text-[#15803D]" />
+                          {lang === 'bn' ? 'রিসিপ্ট PDF' : 'Receipt PDF'}
                         </button>
                       )}
 
-                      {sess.prescriptionApproved && (
+                      <button
+                        type="button"
+                        onClick={() => setExerciseSession(sess)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        {lang === 'bn' ? 'হোম এক্সারসাইজ' : 'Home Exercises'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadSessionIcsReminder(sess, clinicName);
+                          notify(
+                            lang === 'bn'
+                              ? 'ক্যালেন্ডার রিমাইন্ডার (.ics) ডাউনলোড হয়েছে।'
+                              : 'Calendar reminder (.ics) downloaded.',
+                            'success',
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-xs font-medium text-[#12366A] hover:bg-[#EEF5FB] cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5 text-[#EA580C]" />
+                        {lang === 'bn' ? 'রিমাইন্ডার (.ics)' : 'Add Reminder'}
+                      </button>
+
+                      {whatsappReminderUrl && (
+                        <a
+                          href={whatsappReminderUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs font-medium text-[#15803D] hover:bg-[#DCFCE7]"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          {lang === 'bn' ? 'WhatsApp অ্যালার্ট' : 'WhatsApp Alert'}
+                        </a>
+                      )}
+
+                      {sess.status !== 'completed' && sess.status !== 'cancelled' && (
                         <button
                           type="button"
-                          onClick={() => void openApprovedPrescription(sess)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-xs sm:text-sm font-medium hover:bg-[#DBEAFE] cursor-pointer"
+                          onClick={() => {
+                            setRescheduleSession(sess);
+                            setRescheduleForm({
+                              requestedSlot: sess.requestedSlot || sess.scheduledAt || '',
+                              rescheduleReason: sess.rescheduleReason || '',
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-xs font-medium text-[#334863] hover:bg-[#EEF5FB] cursor-pointer"
                         >
-                          <FileText className="w-4 h-4" />
-                          {lang === 'bn' ? 'প্রেসক্রিপশন দেখুন' : 'View Care Plan'}
+                          <CalendarClock className="w-3.5 h-3.5 text-[#2563EB]" />
+                          {lang === 'bn' ? 'সময় পরিবর্তন' : 'Reschedule'}
                         </button>
                       )}
                     </div>
@@ -644,67 +1015,223 @@ export function TelehealthPortal() {
         </div>
       )}
 
-      {/* ---------- THERAPIST RBAC DESK ---------- */}
-      {viewMode === 'therapist_desk' && user && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-white border border-[#DCE7F2] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[#5F738D]">
-              {lang === 'bn'
-                ? 'আপনার RBAC থেরাপিস্ট UID (অ্যাডমিনকে যুক্ত করার জন্য দিন):'
-                : 'Your Firebase UID (share with Admin to link your profile):'}
-            </span>
-            <code className="bg-[#F0F7FD] border border-[#DCE7F2] px-2.5 py-1 rounded-lg text-[#12366A] select-all">
-              {user.uid}
-            </code>
-          </div>
-
-          {therapistSessions.length === 0 ? (
-            <div className="p-10 rounded-3xl bg-white border border-dashed border-[#DCE7F2] text-center text-sm text-[#5F738D]">
-              {lang === 'bn'
-                ? 'আপনার নামে এখনো কোনো বুক করা সেশন নেই।'
-                : 'No patient sessions are assigned to your account yet.'}
+      {/* ---------- CHILD PROFILE & PROGRESS TRACKER ---------- */}
+      {viewMode === 'child_profile' && (
+        <div>
+          {!user ? (
+            <div className="p-10 rounded-3xl bg-white border border-[#DCE7F2] text-center space-y-3">
+              <Lock className="w-8 h-8 text-[#2563EB] mx-auto" />
+              <p className="text-sm text-[#334863]">
+                {lang === 'bn'
+                  ? 'আপনার সন্তানের ব্যক্তিগত প্রোফাইল ও প্রোগ্রেস ট্র্যাকার দেখতে সাইন-ইন করুন।'
+                  : 'Sign in with Google to access your private child profile and progress tracker.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => void signIn()}
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium cursor-pointer"
+              >
+                {lang === 'bn' ? 'সাইন-ইন করুন' : 'Sign In'}
+              </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              {therapistSessions.map((sess) => (
-                <div
-                  key={sess.id}
-                  className="p-5 rounded-3xl bg-white border border-[#DCE7F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-[#12366A]">
-                        {sess.childName} ({sess.childAge})
-                      </h3>
-                      <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
-                        {sess.status}
-                      </span>
-                      {sess.prescriptionApproved && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {lang === 'bn' ? 'অনুমোদিত' : 'Plan Approved'}
-                        </span>
+            <ChildProgressPanel
+              defaultChildName={patientSessions[0]?.childName || ''}
+              defaultChildAge={patientSessions[0]?.childAge || ''}
+            />
+          )}
+        </div>
+      )}
+
+      {/* ---------- THERAPIST RBAC DESK (PHASE 2) ---------- */}
+      {viewMode === 'therapist_desk' && user && (
+        <div className="space-y-5">
+          {/* Gmail Auto-Link Status */}
+          <div className="p-4 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 text-xs text-[#166534]">
+            <span className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {linkedTherapistProfile
+                ? lang === 'bn'
+                  ? `Gmail (${user.email}) দিয়ে আপনার থেরাপিস্ট প্রোফাইল স্বয়ংক্রিয়ভাবে যুক্ত রয়েছে।`
+                  : `Auto-linked via verified Gmail (${user.email}).`
+                : lang === 'bn'
+                  ? `অ্যাডমিন কেবল আপনার Gmail (${user.email}) যুক্ত করলেই স্বয়ংক্রিয়ভাবে অ্যাক্সেস পাবেন।`
+                  : `Ask Admin to add your Gmail (${user.email}) for automatic access.`}
+            </span>
+            {linkedTherapistProfile && (
+              <span className="text-[11px] font-semibold text-[#15803D]">
+                {lang === 'bn' ? linkedTherapistProfile.nameBn : linkedTherapistProfile.nameEn}
+              </span>
+            )}
+          </div>
+
+          {/* Therapist Desk Sub-Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                {
+                  key: 'sessions',
+                  bn: `সেশনসমূহ (${therapistSessions.length})`,
+                  en: `Sessions (${therapistSessions.length})`,
+                  Icon: Video,
+                },
+                { key: 'slots', bn: 'স্লট ক্যালেন্ডার', en: 'Slot Calendar', Icon: Calendar },
+                {
+                  key: 'exercises',
+                  bn: 'এক্সারসাইজ লাইব্রেরি',
+                  en: 'Exercise Library',
+                  Icon: BookOpen,
+                },
+                { key: 'payouts', bn: 'পে-আউট হিসাব', en: 'Payout Report', Icon: Wallet },
+              ] as const
+            ).map(({ key, bn, en, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDeskTab(key)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
+                  deskTab === key
+                    ? 'bg-[#12366A] text-white'
+                    : 'bg-white border border-[#DCE7F2] text-[#334863] hover:bg-[#EEF5FB]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {lang === 'bn' ? bn : en}
+              </button>
+            ))}
+          </div>
+
+          {/* Sub-tab: Sessions & SOAP */}
+          {deskTab === 'sessions' && (
+            <>
+              {therapistSessions.length === 0 ? (
+                <div className="p-10 rounded-3xl bg-white border border-dashed border-[#DCE7F2] text-center text-sm text-[#5F738D]">
+                  {lang === 'bn'
+                    ? 'আপনার নামে এখনো কোনো বুক করা সেশন নেই।'
+                    : 'No patient sessions are assigned to your account yet.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {therapistSessions.map((sess) => (
+                    <div
+                      key={sess.id}
+                      className="p-5 rounded-3xl bg-white border border-[#DCE7F2] space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-bold text-[#12366A]">
+                              {sess.childName} ({sess.childAge})
+                            </h3>
+                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
+                              {sess.status}
+                            </span>
+                            {sess.prescriptionApproved && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {lang === 'bn' ? 'অনুমোদিত' : 'Plan Approved'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#5F738D] tabular-nums">
+                            {sess.patientName} · {sess.scheduledAt} · {sess.paymentStatus}
+                          </p>
+                          {sess.concernNotes && (
+                            <p className="text-xs text-[#334863] max-w-xl">{sess.concernNotes}</p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSoapSession(sess)}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-[#12366A] text-xs sm:text-sm font-medium hover:bg-[#EEF5FB] cursor-pointer"
+                          >
+                            <ClipboardList className="w-4 h-4 text-[#2563EB]" />
+                            {lang === 'bn' ? 'SOAP ও হিস্ট্রি' : 'SOAP / History'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setChatSession({ session: sess, role: 'therapist' })}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-[#F6FAFD] border border-[#DCE7F2] text-[#12366A] text-xs sm:text-sm font-medium hover:bg-[#EEF5FB] cursor-pointer"
+                          >
+                            <MessageSquare className="w-4 h-4 text-[#2563EB]" />
+                            {lang === 'bn' ? 'মেসেজ' : 'Chat'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveCall({ session: sess, role: 'therapist' })}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-medium cursor-pointer"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {lang === 'bn' ? 'কল ও AI প্রেসক্রিপশন' : 'Start Call & AI Notes'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {sess.rescheduleStatus === 'requested' && (
+                        <div className="p-3.5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div className="space-y-0.5 text-[#92400E]">
+                            <p className="font-bold flex items-center gap-1.5">
+                              <CalendarClock className="w-4 h-4" />
+                              {lang === 'bn'
+                                ? `রিশিডিউল অনুরোধ: ${sess.requestedSlot || ''}`
+                                : `Reschedule Request: ${sess.requestedSlot || ''}`}
+                            </p>
+                            {sess.rescheduleReason && <p>{sess.rescheduleReason}</p>}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleRescheduleDecision(sess, 'approved')}
+                              className="px-3 py-1.5 min-h-[36px] rounded-lg bg-[#15803D] text-white font-medium hover:bg-[#166534] cursor-pointer"
+                            >
+                              {lang === 'bn' ? 'অনুমোদন' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRescheduleDecision(sess, 'declined')}
+                              className="px-3 py-1.5 min-h-[36px] rounded-lg bg-white border border-[#FCA5A5] text-[#B91C1C] font-medium hover:bg-[#FEE2E2] cursor-pointer"
+                            >
+                              {lang === 'bn' ? 'প্রত্যাখ্যান' : 'Decline'}
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs text-[#5F738D] tabular-nums">
-                      {sess.patientName} · {sess.scheduledAt} · {sess.paymentStatus}
-                    </p>
-                    {sess.concernNotes && (
-                      <p className="text-xs text-[#334863] max-w-xl">{sess.concernNotes}</p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveCall({ session: sess, role: 'therapist' })}
-                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium cursor-pointer shrink-0"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {lang === 'bn' ? 'কল ও AI প্রেসক্রিপশন' : 'Start Call & AI Notes'}
-                  </button>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
+          )}
+
+          {/* Sub-tab: Live Slot Calendar */}
+          {deskTab === 'slots' &&
+            (linkedTherapistProfile ? (
+              <SlotManagerPanel therapist={linkedTherapistProfile} />
+            ) : (
+              <div className="p-8 rounded-2xl bg-white border border-dashed border-[#DCE7F2] text-center text-xs text-[#5F738D]">
+                {lang === 'bn'
+                  ? 'স্লট ম্যানেজার ব্যবহার করতে আপনার থেরাপিস্ট প্রোফাইলটি Gmail দিয়ে যুক্ত থাকতে হবে।'
+                  : 'Link your therapist profile by Gmail in Admin → Telehealth to manage open slots.'}
+              </div>
+            ))}
+
+          {/* Sub-tab: Home Exercise Library */}
+          {deskTab === 'exercises' && (
+            <ExerciseLibraryPanel
+              therapist={linkedTherapistProfile}
+              sessions={therapistSessions}
+            />
+          )}
+
+          {/* Sub-tab: Monthly Payout Report */}
+          {deskTab === 'payouts' && (
+            <PayoutReportPanel
+              sessions={therapistSessions}
+              platformFeePercent={config.platformFeePercent ?? 15}
+              mode="therapist"
+            />
           )}
         </div>
       )}
@@ -770,17 +1297,53 @@ export function TelehealthPortal() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#334863] mb-1">
-                {lang === 'bn' ? 'পছন্দের তারিখ ও সময়' : 'Preferred Date & Time'}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#334863]">
+                {openSlots.length > 0
+                  ? lang === 'bn'
+                    ? 'ফ্রি স্লট থেকে একটি সময় বেছে নিন (ডাবল বুকিং বন্ধ)'
+                    : 'Choose an Available Open Slot'
+                  : lang === 'bn'
+                    ? 'পছন্দের তারিখ ও সময়'
+                    : 'Preferred Date & Time'}
               </label>
-              <input
-                type="datetime-local"
-                required
-                value={bookingForm.scheduledAt}
-                onChange={(e) => setBookingForm((p) => ({ ...p, scheduledAt: e.target.value }))}
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] text-sm text-[#12366A]"
-              />
+
+              {loadingSlots ? (
+                <p className="text-xs text-[#5F738D]">
+                  {lang === 'bn' ? 'ফ্রি স্লট যাচাই হচ্ছে...' : 'Checking open slots...'}
+                </p>
+              ) : openSlots.length > 0 ? (
+                <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-2 rounded-xl bg-[#F8FBFE] border border-[#DCE7F2]">
+                  {openSlots.map((slot) => {
+                    const active = selectedSlotId === slot.id;
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlotId(slot.id);
+                          setBookingForm((p) => ({ ...p, scheduledAt: slot.isoSlot }));
+                        }}
+                        className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium tabular-nums border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : 'bg-white text-[#12366A] border-[#DCE7F2] hover:border-[#93C5FD]'
+                        }`}
+                      >
+                        {slot.dateStr} · {slot.timeStr}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <input
+                  type="datetime-local"
+                  required
+                  value={bookingForm.scheduledAt}
+                  onChange={(e) => setBookingForm((p) => ({ ...p, scheduledAt: e.target.value }))}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] text-sm text-[#12366A]"
+                />
+              )}
             </div>
 
             <textarea
@@ -826,13 +1389,33 @@ export function TelehealthPortal() {
                   {lang === 'bn' ? viewingRx.session.therapistNameBn : viewingRx.session.therapistNameEn}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewingRx(null)}
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#5F738D] hover:bg-[#EEF5FB] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printApprovedPrescriptionPdf({
+                      session: viewingRx.session,
+                      plan: viewingRx.plan,
+                      citations: viewingRx.citations,
+                      finalNote: viewingRx.finalNote,
+                      lang,
+                      clinicName,
+                      clinicPhone: settings.phone,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  {lang === 'bn' ? 'PDF / প্রিন্ট' : 'Print / PDF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingRx(null)}
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#5F738D] hover:bg-[#EEF5FB] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {viewingRx.finalNote && (
@@ -890,6 +1473,111 @@ export function TelehealthPortal() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Reschedule Request Modal */}
+      {rescheduleSession && (
+        <div className="fixed inset-0 z-[72] flex items-center justify-center p-4 bg-[#0B2347]/55 backdrop-blur-xs">
+          <form
+            onSubmit={handleSubmitReschedule}
+            className="bg-white w-full max-w-md rounded-3xl border border-[#DCE7F2] shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-[#12366A] flex items-center gap-2">
+                  <CalendarClock className="w-5 h-5 text-[#2563EB]" />
+                  {lang === 'bn' ? 'সময় পরিবর্তনের অনুরোধ' : 'Request Reschedule'}
+                </h2>
+                <p className="text-xs text-[#5F738D] mt-0.5">
+                  {rescheduleSession.childName} ·{' '}
+                  {lang === 'bn' ? rescheduleSession.therapistNameBn : rescheduleSession.therapistNameEn}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRescheduleSession(null)}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#5F738D] hover:bg-[#EEF5FB] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#334863] mb-1">
+                {lang === 'bn' ? 'নতুন পছন্দের তারিখ ও সময়' : 'Preferred New Date & Time'}
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={rescheduleForm.requestedSlot}
+                onChange={(e) =>
+                  setRescheduleForm((p) => ({ ...p, requestedSlot: e.target.value }))
+                }
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] text-sm text-[#12366A]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#334863] mb-1">
+                {lang === 'bn' ? 'সংক্ষিপ্ত কারণ (ঐচ্ছিক)' : 'Reason (optional)'}
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={rescheduleForm.rescheduleReason}
+                onChange={(e) =>
+                  setRescheduleForm((p) => ({ ...p, rescheduleReason: e.target.value }))
+                }
+                placeholder={
+                  lang === 'bn'
+                    ? 'যেমন: শিশুর জ্বর / অন্য জরুরি কাজ...'
+                    : 'e.g., child is unwell / scheduling conflict...'
+                }
+                className="w-full p-3 rounded-xl border border-[#DCE7F2] text-sm text-[#12366A]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingReschedule}
+              className="w-full min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium disabled:opacity-60 cursor-pointer"
+            >
+              {submittingReschedule
+                ? lang === 'bn'
+                  ? 'পাঠানো হচ্ছে...'
+                  : 'Sending...'
+                : lang === 'bn'
+                  ? 'অনুরোধ পাঠান'
+                  : 'Submit Request'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Secure Follow-Up Chat Modal */}
+      {chatSession && (
+        <SessionMessagesModal
+          session={chatSession.session}
+          senderRole={chatSession.role}
+          onClose={() => setChatSession(null)}
+        />
+      )}
+
+      {/* Assigned Home Exercises Modal (Patient) */}
+      {exerciseSession && (
+        <AssignedExercisesModal
+          session={exerciseSession}
+          onClose={() => setExerciseSession(null)}
+        />
+      )}
+
+      {/* SOAP Notes & Patient History Modal (Therapist) */}
+      {soapSession && (
+        <SoapHistoryModal
+          session={soapSession}
+          allSessions={therapistSessions}
+          onClose={() => setSoapSession(null)}
+        />
       )}
 
       {/* Live Agora Video Call Room */}

@@ -358,6 +358,26 @@ export function VideoRoomModal({
           lang,
           childAge: session.childAge,
           concernNotes: session.concernNotes,
+          priorContext: await (async () => {
+            try {
+              const soapSnap = await getDoc(
+                doc(db, 'telehealthSessions', session.id, 'notes', 'soap_note'),
+              );
+              if (!soapSnap.exists()) return '';
+              const d = soapSnap.data() as SessionClinicalNote;
+              return [
+                d.soapSubjective ? `S: ${d.soapSubjective}` : '',
+                d.soapObjective ? `O: ${d.soapObjective}` : '',
+                d.soapAssessment ? `A: ${d.soapAssessment}` : '',
+                d.soapPlan ? `P: ${d.soapPlan}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n')
+                .slice(0, 2800);
+            } catch {
+              return '';
+            }
+          })(),
         }),
       });
       const data = (await res.json()) as {

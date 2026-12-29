@@ -420,11 +420,15 @@ export function mountTelehealthRoutes(app: Express): void {
     const fields = sessionDoc.fields;
     const patientUid = fsStr(fields, 'patientUid');
     const therapistUid = fsStr(fields, 'therapistUid');
+    const therapistEmail = fsStr(fields, 'therapistEmail').toLowerCase();
     const channelName = fsStr(fields, 'channelName');
     const paymentStatus = fsStr(fields, 'paymentStatus');
     const sessionStatus = fsStr(fields, 'status');
     const isAdmin = await isCallerAdmin(user);
-    const isParticipant = user.uid === patientUid || user.uid === therapistUid;
+    const isTherapist =
+      (therapistUid !== '' && user.uid === therapistUid) ||
+      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail);
+    const isParticipant = user.uid === patientUid || isTherapist;
 
     if (!isAdmin && !isParticipant) {
       res.status(403).json({ ok: false, error: 'Only assigned participants can join this room.' });
@@ -436,7 +440,7 @@ export function mountTelehealthRoutes(app: Express): void {
     }
 
     const hasValidReceipt = Boolean(paymentReceipt && verifyPaymentReceipt(paymentReceipt, sessionId));
-    if (!isAdmin && user.uid !== therapistUid && paymentStatus !== 'paid' && !hasValidReceipt) {
+    if (!isAdmin && !isTherapist && paymentStatus !== 'paid' && !hasValidReceipt) {
       res.status(402).json({
         ok: false,
         error: 'Payment must be verified before joining this video consultation.',
@@ -750,6 +754,7 @@ export function mountTelehealthRoutes(app: Express): void {
     const lang = body.lang === 'en' ? 'en' : 'bn';
     const childAge = safeStr(body.childAge, 40);
     const concernNotes = safeStr(body.concernNotes, 1000);
+    const priorContext = safeStr(body.priorContext, 3000);
 
     if (!SAFE_ID_RE.test(sessionId)) {
       res.status(400).json({ ok: false, error: 'Invalid session ID.' });
@@ -765,15 +770,19 @@ export function mountTelehealthRoutes(app: Express): void {
       return;
     }
 
-    // RBAC Check: ONLY assigned therapist or admin may run clinical AI analysis
+    // RBAC Check: ONLY assigned therapist (UID or verified Gmail) or admin may run clinical AI analysis
     const sessionDoc = await fetchDocAsUser('telehealthSessions', sessionId, user.idToken);
     if (!sessionDoc.ok || !sessionDoc.fields) {
       res.status(403).json({ ok: false, error: 'Access denied to session.' });
       return;
     }
     const therapistUid = fsStr(sessionDoc.fields, 'therapistUid');
+    const therapistEmail = fsStr(sessionDoc.fields, 'therapistEmail').toLowerCase();
     const isAdmin = await isCallerAdmin(user);
-    if (!isAdmin && user.uid !== therapistUid) {
+    const isTherapist =
+      (therapistUid !== '' && user.uid === therapistUid) ||
+      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail);
+    if (!isAdmin && !isTherapist) {
       res.status(403).json({
         ok: false,
         error: 'Only the assigned therapist or admin can generate AI clinical drafts.',
@@ -796,10 +805,13 @@ export function mountTelehealthRoutes(app: Express): void {
     const userPrompt = [
       `Child Age: ${childAge || fsStr(sessionDoc.fields, 'childAge') || 'Not specified'}`,
       `Initial Parent Concern: ${concernNotes || fsStr(sessionDoc.fields, 'concernNotes') || 'None'}`,
+      priorContext ? `Previous Session SOAP Summary / Clinical History:\n${priorContext}` : '',
       `Session Transcript / Notes:\n${transcript}`,
       '',
       'Generate a structured evidence-informed therapy care plan draft citing real peer-reviewed clinical guidelines or studies via Google Search.',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     try {
       const interaction = await ai.interactions.create({

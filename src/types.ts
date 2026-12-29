@@ -468,6 +468,7 @@ export interface TelehealthConfig {
   currency: 'BDT' | 'USD';
   aiAssistantEnabled: boolean;
   defaultDurationMin: number;
+  platformFeePercent?: number;
   instructionsBn: string;
   instructionsEn: string;
   updatedAt?: unknown;
@@ -526,9 +527,11 @@ export interface TelehealthSession {
   concernNotes: string;
   therapistId: string;
   therapistUid: string;
+  therapistEmail?: string;
   therapistNameBn: string;
   therapistNameEn: string;
   scheduledAt: string;
+  slotId?: string;
   durationMin: number;
   feeBdt: number;
   currency: 'BDT' | 'USD';
@@ -539,8 +542,96 @@ export interface TelehealthSession {
   valId: string;
   status: TelehealthSessionStatus;
   prescriptionApproved: boolean;
+  rescheduleStatus?: 'none' | 'requested' | 'approved' | 'declined';
+  requestedSlot?: string;
+  rescheduleReason?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface TherapistSlot {
+  id: string;
+  therapistId: string;
+  therapistUid: string;
+  therapistEmail: string;
+  dateStr: string; // YYYY-MM-DD
+  timeStr: string; // HH:mm
+  isoSlot: string; // YYYY-MM-DDTHH:mm
+  durationMin: number;
+  status: 'open' | 'booked' | 'blocked';
+  bookedSessionId: string;
+  bookedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type HomeExerciseCategory = 'speech' | 'sensory' | 'motor' | 'behavior' | 'social';
+
+export interface HomeExercise {
+  id: string;
+  therapistId: string;
+  titleBn: string;
+  titleEn: string;
+  category: HomeExerciseCategory;
+  targetAge: string;
+  durationMin: number;
+  instructionsBn: string;
+  instructionsEn: string;
+  mediaUrl: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AssignedExercise {
+  id: string;
+  exerciseId: string;
+  titleBn: string;
+  titleEn: string;
+  category: HomeExerciseCategory;
+  instructionsBn: string;
+  instructionsEn: string;
+  mediaUrl: string;
+  frequencyNote: string;
+  assignedByUid: string;
+  assignedByName: string;
+  assignedAt?: unknown;
+}
+
+export interface PracticeChecklistItem {
+  id: string;
+  label: string;
+  doneToday: boolean;
+  lastCheckedDate?: string; // YYYY-MM-DD
+  streak: number;
+}
+
+export interface ChildProgressEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  rating: number; // 1..5
+  note: string;
+}
+
+export interface ChildProfile {
+  patientUid: string;
+  childName: string;
+  ageText: string;
+  primaryGoals: string;
+  communicationNotes: string;
+  dailyChecklist: PracticeChecklistItem[];
+  progressNotes: ChildProgressEntry[];
+  updatedAt?: unknown;
+}
+
+export interface SessionFollowUpMessage {
+  id: string;
+  senderUid: string;
+  senderRole: 'patient' | 'therapist' | 'admin';
+  senderName: string;
+  text: string;
+  createdAt?: unknown;
 }
 
 export interface ResearchCitation {
@@ -573,6 +664,10 @@ export interface SessionClinicalNote {
   actionPlanJson?: string;
   citationsJson?: string;
   therapistFinalNote?: string;
+  soapSubjective?: string;
+  soapObjective?: string;
+  soapAssessment?: string;
+  soapPlan?: string;
   approved: boolean;
   approvedAt?: unknown;
   approvedBy?: string;

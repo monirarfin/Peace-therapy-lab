@@ -14,6 +14,7 @@ export const DEFAULT_TELEHEALTH_CONFIG: TelehealthConfig = {
   currency: 'BDT',
   aiAssistantEnabled: true,
   defaultDurationMin: 40,
+  platformFeePercent: 15,
   instructionsBn:
     'সেশনের ৫ মিনিট আগে শান্ত ও ভালো আলোযুক্ত জায়গায় বসুন এবং ক্যামেরা ও মাইক্রোফোন অনুমতি চালু রাখুন।',
   instructionsEn:
@@ -106,4 +107,46 @@ export function parseCitations(json?: string): ResearchCitation[] {
   } catch {
     return [];
   }
+}
+
+export function isSafeHttpsUrl(raw: string): boolean {
+  const s = (raw || '').trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function getYouTubeEmbedUrl(raw: string): string | null {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.replace('/', '').slice(0, 11);
+      return /^[a-zA-Z0-9_\-]{11}$/.test(id)
+        ? `https://www.youtube-nocookie.com/embed/${id}?rel=0`
+        : null;
+    }
+    if (u.hostname.includes('youtube.com')) {
+      const v = u.searchParams.get('v') || '';
+      if (/^[a-zA-Z0-9_\-]{11}$/.test(v)) {
+        return `https://www.youtube-nocookie.com/embed/${v}?rel=0`;
+      }
+      const m = u.pathname.match(/\/embed\/([a-zA-Z0-9_\-]{11})/);
+      if (m) return `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function safeCsvCell(raw: string | number): string {
+  const str = String(raw ?? '');
+  const guarded = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${guarded.replace(/"/g, '""')}"`;
 }

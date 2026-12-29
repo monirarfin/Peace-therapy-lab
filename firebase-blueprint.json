@@ -568,6 +568,7 @@
         "defaultDurationMin": { "type": "number" },
         "instructionsBn": { "type": "string", "maxLength": 600 },
         "instructionsEn": { "type": "string", "maxLength": 600 },
+        "platformFeePercent": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
@@ -642,9 +643,11 @@
         "concernNotes": { "type": "string", "maxLength": 1000 },
         "therapistId": { "type": "string", "maxLength": 128 },
         "therapistUid": { "type": "string", "maxLength": 128 },
+        "therapistEmail": { "type": "string", "maxLength": 160 },
         "therapistNameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "therapistNameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "scheduledAt": { "type": "string", "maxLength": 40 },
+        "slotId": { "type": "string", "maxLength": 128 },
         "durationMin": { "type": "number" },
         "feeBdt": { "type": "number" },
         "currency": { "type": "string", "enum": ["BDT", "USD"] },
@@ -655,6 +658,9 @@
         "valId": { "type": "string", "maxLength": 80 },
         "status": { "type": "string", "enum": ["awaiting_payment", "confirmed", "in_progress", "completed", "cancelled"] },
         "prescriptionApproved": { "type": "boolean" },
+        "rescheduleStatus": { "type": "string", "enum": ["none", "requested", "approved", "declined"] },
+        "requestedSlot": { "type": "string", "maxLength": 40 },
+        "rescheduleReason": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -691,6 +697,10 @@
         "actionPlanJson": { "type": "string", "maxLength": 25000 },
         "citationsJson": { "type": "string", "maxLength": 15000 },
         "therapistFinalNote": { "type": "string", "maxLength": 8000 },
+        "soapSubjective": { "type": "string", "maxLength": 4000 },
+        "soapObjective": { "type": "string", "maxLength": 4000 },
+        "soapAssessment": { "type": "string", "maxLength": 4000 },
+        "soapPlan": { "type": "string", "maxLength": 4000 },
         "approved": { "type": "boolean" },
         "approvedAt": { "type": "string", "format": "date-time" },
         "approvedBy": { "type": "string", "maxLength": 128 },
@@ -698,6 +708,95 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["approved", "updatedAt", "updatedBy"]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Private parent-managed child developmental profile and progress goals.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "childName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ageText": { "type": "string", "maxLength": 40 },
+        "primaryGoals": { "type": "string", "maxLength": 600 },
+        "communicationNotes": { "type": "string", "maxLength": 800 },
+        "dailyChecklist": { "type": "array" },
+        "progressNotes": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientUid", "childName", "updatedAt"]
+    },
+    "SessionMessage": {
+      "title": "SessionMessage",
+      "description": "RBAC-isolated follow-up message between assigned patient, therapist, or admin.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["patient", "therapist", "admin"] },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderRole", "senderName", "text", "createdAt"]
+    },
+    "TherapistSlot": {
+      "title": "TherapistSlot",
+      "description": "Availability time slot for a therapist enabling atomic booking and preventing double-bookings.",
+      "type": "object",
+      "properties": {
+        "therapistId": { "type": "string", "maxLength": 128 },
+        "therapistUid": { "type": "string", "maxLength": 128 },
+        "therapistEmail": { "type": "string", "maxLength": 160 },
+        "dateStr": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "timeStr": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "isoSlot": { "type": "string", "maxLength": 40 },
+        "durationMin": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "booked", "blocked"] },
+        "bookedSessionId": { "type": "string", "maxLength": 128 },
+        "bookedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["therapistId", "therapistUid", "therapistEmail", "dateStr", "timeStr", "isoSlot", "durationMin", "status", "bookedSessionId", "bookedByUid", "createdAt", "updatedAt"]
+    },
+    "HomeExercise": {
+      "title": "HomeExercise",
+      "description": "Reusable illustrated/video home practice exercise authored by therapists or admins.",
+      "type": "object",
+      "properties": {
+        "therapistId": { "type": "string", "maxLength": 128 },
+        "titleBn": { "type": "string", "maxLength": 140 },
+        "titleEn": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["speech", "sensory", "motor", "behavior", "social"] },
+        "targetAge": { "type": "string", "maxLength": 60 },
+        "durationMin": { "type": "number" },
+        "instructionsBn": { "type": "string", "maxLength": 3000 },
+        "instructionsEn": { "type": "string", "maxLength": 3000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["therapistId", "titleBn", "titleEn", "category", "targetAge", "durationMin", "instructionsBn", "instructionsEn", "mediaUrl", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AssignedExercise": {
+      "title": "AssignedExercise",
+      "description": "Home exercise snapshot assigned to a specific therapy session for parent practice.",
+      "type": "object",
+      "properties": {
+        "exerciseId": { "type": "string", "maxLength": 128 },
+        "titleBn": { "type": "string", "maxLength": 140 },
+        "titleEn": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["speech", "sensory", "motor", "behavior", "social"] },
+        "instructionsBn": { "type": "string", "maxLength": 3000 },
+        "instructionsEn": { "type": "string", "maxLength": 3000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "frequencyNote": { "type": "string", "maxLength": 300 },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "assignedByName": { "type": "string", "maxLength": 100 },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["exerciseId", "titleBn", "titleEn", "category", "instructionsBn", "instructionsEn", "mediaUrl", "frequencyNote", "assignedByUid", "assignedByName", "assignedAt"]
     }
   },
   "firestore": {
@@ -759,15 +858,35 @@
     },
     "/therapists/{therapistId}": {
       "schema": { "$ref": "#/entities/TherapistProfile" },
-      "description": "Active therapist directory readable publicly; managed only by admins."
+      "description": "Active therapist directory readable publicly; managed by admins and auto-linkable by matching verified Gmail."
+    },
+    "/therapistSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/TherapistSlot" },
+      "description": "Open slots readable publicly for atomic booking; managed by assigned therapist or admin."
+    },
+    "/homeExercises/{exerciseId}": {
+      "schema": { "$ref": "#/entities/HomeExercise" },
+      "description": "Reusable clinic home exercise library readable by signed-in users; authored by linked therapists or admins."
     },
     "/telehealthSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/TelehealthSession" },
-      "description": "RBAC-isolated telehealth consultation sessions accessible only to patient, assigned therapist, or admin."
+      "description": "RBAC-isolated telehealth consultation sessions accessible only to patient, assigned therapist (UID or verified Gmail), or admin."
     },
     "/telehealthSessions/{sessionId}/notes/{noteId}": {
       "schema": { "$ref": "#/entities/SessionClinicalNote" },
-      "description": "Private clinical draft notes and transcripts (therapist/admin only) and approved care plan (patient readable only when approved == true)."
+      "description": "Private clinical draft notes, transcripts, and SOAP notes (therapist/admin only) plus approved care plan (patient readable only when approved == true)."
+    },
+    "/telehealthSessions/{sessionId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SessionMessage" },
+      "description": "Secure RBAC-isolated follow-up chat messages between assigned patient, therapist, and admin."
+    },
+    "/telehealthSessions/{sessionId}/exercises/{assignmentId}": {
+      "schema": { "$ref": "#/entities/AssignedExercise" },
+      "description": "Home exercises assigned by therapist/admin to a patient session."
+    },
+    "/childProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Private parent child profile, daily home practice checklist, and progress milestones."
     }
   }
 }

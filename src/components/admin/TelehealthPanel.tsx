@@ -14,6 +14,12 @@ import {
   Users,
   CalendarCheck,
   ExternalLink,
+  MessageSquare,
+  Printer,
+  CalendarClock,
+  ClipboardList,
+  BookOpen,
+  Wallet,
 } from 'lucide-react';
 import {
   collection,
@@ -34,7 +40,13 @@ import {
   createEmptyTherapist,
   isValidAgoraAppId,
 } from '../../lib/telehealth';
+import { printPaymentReceiptPdf } from '../../lib/telehealthPrint';
 import { VideoRoomModal } from '../telehealth/VideoRoomModal';
+import { SessionMessagesModal } from '../telehealth/SessionMessagesModal';
+import { SlotManagerPanel } from '../telehealth/SlotManagerPanel';
+import { ExerciseLibraryPanel } from '../telehealth/ExerciseLibraryPanel';
+import { PayoutReportPanel } from '../telehealth/PayoutReportPanel';
+import { SoapHistoryModal } from '../telehealth/SoapHistoryModal';
 import type {
   TelehealthConfig,
   TelehealthHealthStatus,
@@ -44,7 +56,7 @@ import type {
 } from '../../types';
 
 export function TelehealthPanel() {
-  const { lang, user, notify, navigateTo, setAdminDrawerOpen } = useApp();
+  const { lang, user, settings, notify, navigateTo, setAdminDrawerOpen } = useApp();
 
   const [config, setConfig] = useState<TelehealthConfig>(DEFAULT_TELEHEALTH_CONFIG);
   const [health, setHealth] = useState<TelehealthHealthStatus>(DEFAULT_TELEHEALTH_HEALTH);
@@ -56,6 +68,10 @@ export function TelehealthPanel() {
   const [editingTherapist, setEditingTherapist] = useState<TherapistProfile | null>(null);
   const [savingTherapist, setSavingTherapist] = useState(false);
   const [activeCallSession, setActiveCallSession] = useState<TelehealthSession | null>(null);
+  const [chatSession, setChatSession] = useState<TelehealthSession | null>(null);
+  const [soapSession, setSoapSession] = useState<TelehealthSession | null>(null);
+  const [slotTherapistId, setSlotTherapistId] = useState<string>('');
+  const [adminSubView, setAdminSubView] = useState<'overview' | 'slots' | 'exercises' | 'payouts'>('overview');
 
   const loadAll = async () => {
     setLoading(true);
@@ -121,6 +137,7 @@ export function TelehealthPanel() {
         currency: config.currency === 'USD' ? 'USD' : 'BDT',
         aiAssistantEnabled: Boolean(config.aiAssistantEnabled),
         defaultDurationMin: Math.min(120, Math.max(15, Number(config.defaultDurationMin) || 40)),
+        platformFeePercent: Math.min(80, Math.max(0, Number(config.platformFeePercent ?? 15))),
         instructionsBn: (config.instructionsBn || '').slice(0, 600),
         instructionsEn: (config.instructionsEn || '').slice(0, 600),
         updatedAt: serverTimestamp(),
@@ -400,6 +417,26 @@ export function TelehealthPanel() {
               className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-sm text-[#12366A] tabular-nums"
             />
           </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334863] mb-1">
+              <Wallet className="inline w-3.5 h-3.5 mr-1 text-[#2563EB]" />
+              {lang === 'bn' ? 'ক্লিনিক কমিশন (%)' : 'Platform Fee (%)'}
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={80}
+              value={config.platformFeePercent ?? 15}
+              onChange={(e) =>
+                setConfig((p) => ({
+                  ...p,
+                  platformFeePercent: Math.min(80, Math.max(0, Number(e.target.value) || 0)),
+                }))
+              }
+              className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-sm text-[#12366A] tabular-nums"
+            />
+          </div>
         </div>
 
         <button
@@ -477,21 +514,35 @@ export function TelehealthPanel() {
                 }
                 className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
               />
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[11px] font-semibold text-[#15803D]">
+                  {lang === 'bn'
+                    ? 'থেরাপিস্টের Gmail (শুধু এটি দিলেই লগইন করার সাথে সাথে অটো-লিংক হবে)'
+                    : 'Therapist Gmail (auto-links automatically on Google sign-in)'}
+                </label>
+                <input
+                  type="email"
+                  required
+                  placeholder="therapist@gmail.com"
+                  value={editingTherapist.email}
+                  onChange={(e) =>
+                    setEditingTherapist({ ...editingTherapist, email: e.target.value })
+                  }
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-[#86EFAC] bg-white text-xs text-[#12366A]"
+                />
+              </div>
               <input
                 type="text"
-                placeholder="Firebase UID (RBAC লকের জন্য)"
+                placeholder={
+                  lang === 'bn'
+                    ? 'Firebase UID (ঐচ্ছিক — অটো পূরণ হবে)'
+                    : 'Firebase UID (optional — auto-filled)'
+                }
                 value={editingTherapist.therapistUid}
                 onChange={(e) =>
                   setEditingTherapist({ ...editingTherapist, therapistUid: e.target.value })
                 }
-                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A] font-mono"
-              />
-              <input
-                type="email"
-                placeholder="Therapist Email"
-                value={editingTherapist.email}
-                onChange={(e) => setEditingTherapist({ ...editingTherapist, email: e.target.value })}
-                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A] font-mono sm:col-span-2"
               />
               <input
                 type="number"
@@ -598,7 +649,83 @@ export function TelehealthPanel() {
         </div>
       </div>
 
+      {/* Admin Sub-View Navigation */}
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#DCE7F2]">
+        {(
+          [
+            { key: 'overview', bn: `সেশনসমূহ (${sessions.length})`, en: `Sessions (${sessions.length})`, Icon: CalendarCheck },
+            { key: 'payouts', bn: 'পে-আউট রিপোর্ট', en: 'Payout Report', Icon: Wallet },
+            { key: 'slots', bn: 'স্লট ম্যানেজার', en: 'Slot Manager', Icon: CalendarClock },
+            { key: 'exercises', bn: 'এক্সারসাইজ লাইব্রেরি', en: 'Exercise Library', Icon: BookOpen },
+          ] as const
+        ).map(({ key, bn, en, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              setAdminSubView(key);
+              if (key === 'slots' && !slotTherapistId && therapists[0]) {
+                setSlotTherapistId(therapists[0].id);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-medium cursor-pointer ${
+              adminSubView === key
+                ? 'bg-[#12366A] text-white'
+                : 'bg-white border border-[#DCE7F2] text-[#334863] hover:bg-[#EEF5FB]'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            {lang === 'bn' ? bn : en}
+          </button>
+        ))}
+      </div>
+
+      {adminSubView === 'payouts' && (
+        <PayoutReportPanel
+          sessions={sessions}
+          platformFeePercent={config.platformFeePercent ?? 15}
+          mode="admin"
+        />
+      )}
+
+      {adminSubView === 'slots' && (
+        <div className="space-y-3">
+          {therapists.length === 0 ? (
+            <p className="text-xs text-[#5F738D] p-6 rounded-2xl border border-dashed border-[#DCE7F2] text-center">
+              {lang === 'bn' ? 'প্রথমে একজন থেরাপিস্ট যোগ করুন।' : 'Add a therapist profile first.'}
+            </p>
+          ) : (
+            <>
+              <select
+                value={slotTherapistId || therapists[0].id}
+                onChange={(e) => setSlotTherapistId(e.target.value)}
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              >
+                {therapists.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {lang === 'bn' ? t.nameBn : t.nameEn} ({t.email})
+                  </option>
+                ))}
+              </select>
+              <SlotManagerPanel
+                therapist={
+                  therapists.find((t) => t.id === slotTherapistId) || therapists[0]
+                }
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      {adminSubView === 'exercises' && (
+        <ExerciseLibraryPanel
+          therapist={therapists[0] || null}
+          sessions={sessions}
+        />
+      )}
+
       {/* Sessions & Payment Oversight */}
+      {adminSubView === 'overview' && (
       <div className="space-y-3">
         <h3 className="text-sm font-bold text-[#12366A] flex items-center gap-2">
           <CalendarCheck className="w-4 h-4 text-[#2563EB]" />
@@ -639,8 +766,80 @@ export function TelehealthPanel() {
                     <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
                       {s.status}
                     </span>
+                    {s.rescheduleStatus === 'requested' && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]">
+                        {lang === 'bn' ? 'রিশিডিউল অনুরোধ' : 'Reschedule Req'}
+                      </span>
+                    )}
                   </div>
                 </div>
+
+                {s.rescheduleStatus === 'requested' && (
+                  <div className="p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-[#92400E] space-y-0.5">
+                      <p className="font-semibold flex items-center gap-1">
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        {lang === 'bn'
+                          ? `নতুন সময় অনুরোধ: ${s.requestedSlot || ''}`
+                          : `Requested slot: ${s.requestedSlot || ''}`}
+                      </p>
+                      {s.rescheduleReason && <p>{s.rescheduleReason}</p>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void updateDoc(doc(db, 'telehealthSessions', s.id), {
+                            rescheduleStatus: 'approved',
+                            ...(s.requestedSlot ? { scheduledAt: s.requestedSlot } : {}),
+                            updatedAt: serverTimestamp(),
+                          })
+                            .then(() => {
+                              notify(
+                                lang === 'bn' ? 'নতুন সময় অনুমোদন হয়েছে।' : 'Reschedule approved.',
+                                'success',
+                              );
+                              void loadAll();
+                            })
+                            .catch(() =>
+                              notify(
+                                lang === 'bn' ? 'আপডেট ব্যর্থ হয়েছে।' : 'Update failed.',
+                                'error',
+                              ),
+                            );
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#15803D] text-white font-medium hover:bg-[#166534] cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'অনুমোদন' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void updateDoc(doc(db, 'telehealthSessions', s.id), {
+                            rescheduleStatus: 'declined',
+                            updatedAt: serverTimestamp(),
+                          })
+                            .then(() => {
+                              notify(
+                                lang === 'bn' ? 'অনুরোধ প্রত্যাখ্যান হয়েছে।' : 'Reschedule declined.',
+                                'info',
+                              );
+                              void loadAll();
+                            })
+                            .catch(() =>
+                              notify(
+                                lang === 'bn' ? 'আপডেট ব্যর্থ হয়েছে।' : 'Update failed.',
+                                'error',
+                              ),
+                            );
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-[#FCA5A5] text-[#B91C1C] font-medium hover:bg-[#FEE2E2] cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'প্রত্যাখ্যান' : 'Decline'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EEF5FB]">
                   {s.paymentStatus !== 'paid' && (
@@ -652,6 +851,40 @@ export function TelehealthPanel() {
                       {lang === 'bn' ? 'পেমেন্ট নিশ্চিত করুন (Paid)' : 'Mark Paid'}
                     </button>
                   )}
+                  {s.paymentStatus === 'paid' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printPaymentReceiptPdf({
+                          session: s,
+                          lang,
+                          clinicName: lang === 'bn' ? settings.clinicNameBn : settings.clinicNameEn,
+                          clinicPhone: settings.phone,
+                          paidLabel: lang === 'bn' ? 'পরিশোধিত (Verified)' : 'Paid (Verified)',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6FAFD] border border-[#DCE7F2] text-[#12366A] text-xs font-medium hover:bg-[#EEF5FB] cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[#15803D]" />
+                      {lang === 'bn' ? 'রিসিপ্ট PDF' : 'Receipt PDF'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSoapSession(s)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6FAFD] border border-[#DCE7F2] text-[#12366A] text-xs font-medium hover:bg-[#EEF5FB] cursor-pointer"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 text-[#2563EB]" />
+                    SOAP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatSession(s)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6FAFD] border border-[#DCE7F2] text-[#12366A] text-xs font-medium hover:bg-[#EEF5FB] cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-[#2563EB]" />
+                    {lang === 'bn' ? 'মেসেজ' : 'Chat'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setActiveCallSession(s)}
@@ -666,6 +899,23 @@ export function TelehealthPanel() {
           </div>
         )}
       </div>
+      )}
+
+      {soapSession && (
+        <SoapHistoryModal
+          session={soapSession}
+          allSessions={sessions}
+          onClose={() => setSoapSession(null)}
+        />
+      )}
+
+      {chatSession && (
+        <SessionMessagesModal
+          session={chatSession}
+          senderRole="admin"
+          onClose={() => setChatSession(null)}
+        />
+      )}
 
       {activeCallSession && (
         <VideoRoomModal
