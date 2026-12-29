@@ -13,6 +13,7 @@ import { MenuEditorModal } from './components/admin/MenuEditorModal';
 import { PageEditorModal } from './components/admin/PageEditorModal';
 import { ToastHost } from './components/ToastHost';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { TelehealthPortal } from './components/telehealth/TelehealthPortal';
 import type { CustomPage, NavMenu, SiteSection } from './types';
 
 function PeaceTherapyApp() {
@@ -23,6 +24,7 @@ function PeaceTherapyApp() {
     sections,
     sectionsLoading,
     activePageSlug,
+    activeTelehealth,
     navigateTo,
     setAdminDrawerOpen,
     setActiveAdminTab,
@@ -74,6 +76,7 @@ function PeaceTherapyApp() {
                   { id: 'menus', bn: 'মেনু', en: 'Menus' },
                   { id: 'pages', bn: 'পেইজ', en: 'Pages' },
                   { id: 'fonts', bn: 'ফন্ট', en: 'Fonts' },
+                  { id: 'telehealth', bn: 'টেলিহেলথ', en: 'Telehealth' },
                   { id: 'bookings', bn: 'বুকিং', en: 'Bookings' },
                   { id: 'tracking', bn: 'ট্র্যাকিং', en: 'Tracking' },
                   { id: 'settings', bn: 'সেটিংস', en: 'Settings' },
@@ -105,7 +108,9 @@ function PeaceTherapyApp() {
       )}
 
       <main className="flex-1">
-        {activePageSlug ? (
+        {activeTelehealth ? (
+          <TelehealthPortal />
+        ) : activePageSlug ? (
           <CustomPageView
             slug={activePageSlug}
             onEditPage={(pg) => setPageEditorState({ page: pg, isNew: false })}

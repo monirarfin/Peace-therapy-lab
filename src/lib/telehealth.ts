@@ -1,0 +1,109 @@
+import type {
+  ClinicalActionPlan,
+  ResearchCitation,
+  TelehealthConfig,
+  TelehealthHealthStatus,
+  TherapistProfile,
+} from '../types';
+
+export const DEFAULT_TELEHEALTH_CONFIG: TelehealthConfig = {
+  agoraEnabled: false,
+  agoraAppId: '',
+  sslcommerzEnabled: true,
+  sslcommerzMode: 'sandbox',
+  currency: 'BDT',
+  aiAssistantEnabled: true,
+  defaultDurationMin: 40,
+  instructionsBn:
+    'সেশনের ৫ মিনিট আগে শান্ত ও ভালো আলোযুক্ত জায়গায় বসুন এবং ক্যামেরা ও মাইক্রোফোন অনুমতি চালু রাখুন।',
+  instructionsEn:
+    'Join from a quiet, well-lit space 5 minutes early and allow camera and microphone permissions.',
+};
+
+export const DEFAULT_TELEHEALTH_HEALTH: TelehealthHealthStatus = {
+  agoraCertificateConfigured: false,
+  sslcommerzConfigured: false,
+  sslcommerzIsLive: false,
+  aiConfigured: false,
+  checked: false,
+};
+
+export const AGORA_APP_ID_RE = /^[a-fA-F0-9]{32}$/;
+
+export function isValidAgoraAppId(id: string): boolean {
+  const trimmed = id.trim();
+  return !trimmed || AGORA_APP_ID_RE.test(trimmed);
+}
+
+export function createEmptyTherapist(order = 0): TherapistProfile {
+  return {
+    id: `ther-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    therapistUid: '',
+    email: '',
+    nameBn: '',
+    nameEn: '',
+    specialtyBn: 'স্পিচ অ্যান্ড ল্যাংগুয়েজ থেরাপিস্ট',
+    specialtyEn: 'Speech & Language Therapist',
+    credentialsBn: '',
+    credentialsEn: '',
+    bioBn: '',
+    bioEn: '',
+    photoUrl: '',
+    feeBdt: 1500,
+    durationMin: 40,
+    experienceYears: 5,
+    availabilityBn: 'শনি–বৃহস্পতি, বিকাল ৪টা–রাত ৯টা',
+    availabilityEn: 'Sat–Thu, 4:00 PM–9:00 PM',
+    active: true,
+    order,
+  };
+}
+
+export function isTelehealthHash(hash: string): boolean {
+  const clean = (hash || '').trim();
+  return clean === '#/telehealth' || clean.startsWith('#/telehealth?');
+}
+
+export function parseTelehealthQueryFromHash(hash: string): URLSearchParams {
+  const idx = (hash || '').indexOf('?');
+  if (idx === -1) return new URLSearchParams();
+  return new URLSearchParams(hash.slice(idx + 1));
+}
+
+export function parseActionPlan(json?: string): ClinicalActionPlan | null {
+  if (!json) return null;
+  try {
+    const raw = JSON.parse(json) as Partial<ClinicalActionPlan>;
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      clinicalImpression: typeof raw.clinicalImpression === 'string' ? raw.clinicalImpression : '',
+      expectedTimelineRange:
+        typeof raw.expectedTimelineRange === 'string' ? raw.expectedTimelineRange : '',
+      recommendedInterventions: Array.isArray(raw.recommendedInterventions)
+        ? raw.recommendedInterventions
+        : [],
+      milestoneCheckpoints: Array.isArray(raw.milestoneCheckpoints)
+        ? raw.milestoneCheckpoints
+        : [],
+      parentGuidance: Array.isArray(raw.parentGuidance) ? raw.parentGuidance : [],
+      redFlagsToEscalate: Array.isArray(raw.redFlagsToEscalate) ? raw.redFlagsToEscalate : [],
+      disclaimer: typeof raw.disclaimer === 'string' ? raw.disclaimer : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseCitations(json?: string): ResearchCitation[] {
+  if (!json) return [];
+  try {
+    const arr = JSON.parse(json);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(
+      (c): c is ResearchCitation =>
+        Boolean(c && typeof c.url === 'string' && /^https?:\/\//i.test(c.url)),
+    );
+  } catch {
+    return [];
+  }
+}

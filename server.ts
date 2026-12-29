@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
+import { mountTelehealthRoutes } from './server/telehealthRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -400,13 +401,46 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(self), usb=()');
+    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self';");
+    if (IS_PROD) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store, private');
+    }
     next();
   });
 
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '32kb', strict: true }));
+
+  // Reject malformed JSON cleanly without leaking stack traces
+  app.use((err: { type?: string } | null, _req: Request, res: Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+      res.status(err.type === 'entity.too.large' ? 413 : 400).json({ ok: false, error: 'Invalid request payload.' });
+      return;
+    }
+    next(err);
+  });
+
+  function hasDangerousKey(obj: unknown): boolean {
+    if (!obj || typeof obj !== 'object') return false;
+    for (const key of Object.keys(obj as Record<string, unknown>)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        return true;
+      }
+      const val = (obj as Record<string, unknown>)[key];
+      if (val && typeof val === 'object' && hasDangerousKey(val)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   app.get('/api/tracking/health', (_req: Request, res: Response) => {
     res.json({
@@ -423,6 +457,10 @@ async function startServer() {
       res.status(429).json({ ok: false, sentToMeta: false, sentToServerGtm: false, error: 'Too many requests.' });
       return;
     }
+    if (hasDangerousKey(req.body)) {
+      res.status(400).json({ ok: false, sentToMeta: false, sentToServerGtm: false, error: 'Invalid payload keys.' });
+      return;
+    }
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const result = await dispatchServerEvent(req, body, { isTest: false });
     res.status(result.status).json(result.payload);
@@ -434,6 +472,10 @@ async function startServer() {
       res.status(429).json({ ok: false, sentToMeta: false, sentToServerGtm: false, error: 'Too many test requests.' });
       return;
     }
+    if (hasDangerousKey(req.body)) {
+      res.status(400).json({ ok: false, sentToMeta: false, sentToServerGtm: false, error: 'Invalid payload keys.' });
+      return;
+    }
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const result = await dispatchServerEvent(
       req,
@@ -442,6 +484,8 @@ async function startServer() {
     );
     res.status(result.status).json(result.payload);
   });
+
+  mountTelehealthRoutes(app);
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

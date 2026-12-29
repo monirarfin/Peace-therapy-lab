@@ -254,6 +254,16 @@ export function normalizeCustomPagePayload(
     ...(item.imageUrl ? { imageUrl: clampStr(item.imageUrl, 500) } : {}),
   }));
 
+  const blocksJson =
+    typeof input.blocksJson === 'string' && input.blocksJson.length <= 120000
+      ? input.blocksJson
+      : undefined;
+
+  const seoJson =
+    typeof input.seoJson === 'string' && input.seoJson.length <= 2000
+      ? input.seoJson
+      : undefined;
+
   return {
     slug: sanitizeSlug(input.slug || input.titleEn || `page-${Date.now()}`),
     published: Boolean(input.published),
@@ -268,6 +278,8 @@ export function normalizeCustomPagePayload(
     ctaLabelEn: clampStr(input.ctaLabelEn || '', 60),
     ctaTarget: clampStr(input.ctaTarget || '', 300),
     items,
+    ...(blocksJson !== undefined ? { blocksJson } : {}),
+    ...(seoJson !== undefined ? { seoJson } : {}),
   };
 }
 

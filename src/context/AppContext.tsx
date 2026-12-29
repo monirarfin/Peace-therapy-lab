@@ -60,6 +60,7 @@ import {
   readCachedHeroMedia,
   writeCachedHeroMedia,
 } from '../lib/heroMedia';
+import { optimizeAndChunkPageImage } from '../lib/pageBlocks';
 import {
   applyDomainVerificationMeta,
   captureMetaCookies,
@@ -87,6 +88,7 @@ import {
   type Language,
   type NavLinkType,
   type NavMenu,
+  type PageRevisionSnapshot,
   type SiteSection,
   type SiteSettings,
   type TrackedEventLogItem,
@@ -104,6 +106,7 @@ export type AdminTab =
   | 'menus'
   | 'pages'
   | 'fonts'
+  | 'telehealth'
   | 'bookings'
   | 'tracking'
   | 'settings'
@@ -132,6 +135,7 @@ interface AppContextValue {
   menusUsingFallback: boolean;
   customPages: CustomPage[];
   activePageSlug: string | null;
+  activeTelehealth: boolean;
   goHome: () => void;
   navigateTo: (linkType: NavLinkType, target: string) => void;
   settings: SiteSettings;
@@ -157,6 +161,21 @@ interface AppContextValue {
   saveCustomPage: (page: CustomPage, isNew?: boolean) => Promise<boolean>;
   deleteCustomPage: (pageId: string) => Promise<boolean>;
   toggleCustomPagePublished: (page: CustomPage) => Promise<boolean>;
+  uploadPageBlockImage: (
+    pageId: string,
+    file: File,
+  ) => Promise<{
+    ok: boolean;
+    source?: string;
+    previewDataUrl?: string;
+    width?: number;
+    height?: number;
+    approxBytes?: number;
+    error?: string;
+  }>;
+  loadPageBlockAssets: (pageId: string, assetIds: string[]) => Promise<Record<string, string>>;
+  loadPageRevisions: (pageId: string) => Promise<PageRevisionSnapshot[]>;
+  deletePageRevision: (pageId: string, revId: string) => Promise<boolean>;
   saveSettings: (next: Omit<SiteSettings, 'updatedAt' | 'updatedBy'>) => Promise<boolean>;
   uploadedFonts: UploadedFontMeta[];
   fontsLoading: boolean;
@@ -299,6 +318,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const scrollDepthFiredRef = useRef<Set<number>>(new Set());
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('sections');
+  const [activeTelehealth, setActiveTelehealth] = useState(false);
   const [editingSection, setEditingSection] = useState<SiteSection | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -320,16 +340,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user],
   );
 
-  // Sync hash changes for custom pages (#/page/<slug>) and secret admin route (#/admin)
+  // Sync hash changes for custom pages (#/page/<slug>), telehealth (#/telehealth), and secret admin route (#/admin)
   useEffect(() => {
     const syncHash = () => {
       const hash = window.location.hash;
       if (isAdminRouteHash(hash)) {
         setActivePageSlug(null);
+        setActiveTelehealth(false);
         setAdminDrawerOpen(true);
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         return;
       }
+      if (hash === '#/telehealth' || hash.startsWith('#/telehealth?')) {
+        setActivePageSlug(null);
+        setActiveTelehealth(true);
+        return;
+      }
+      setActiveTelehealth(false);
       setActivePageSlug(parsePageSlugFromHash(hash));
     };
     syncHash();
@@ -369,6 +396,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const goHome = useCallback(() => {
     setActivePageSlug(null);
+    setActiveTelehealth(false);
     if (window.location.hash) {
       window.history.pushState(null, '', window.location.pathname + window.location.search);
     }
@@ -400,6 +428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (linkType === 'page') {
         const slug = sanitizeSlug(target.replace(/^#?\/?page\//i, ''));
+        setActiveTelehealth(false);
         setActivePageSlug(slug);
         window.location.hash = `/page/${slug}`;
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -407,17 +436,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (linkType === 'url') {
         const cleaned = target.trim();
+        if (cleaned === '#/telehealth' || cleaned.startsWith('#/telehealth?')) {
+          setActivePageSlug(null);
+          setActiveTelehealth(true);
+          window.location.hash = cleaned.slice(1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
         if (!isSafeHref(cleaned)) return;
         if (cleaned.startsWith('#/page/')) {
           const slug = sanitizeSlug(cleaned.replace(/^#\/page\//i, ''));
+          setActiveTelehealth(false);
           setActivePageSlug(slug);
           window.location.hash = `/page/${slug}`;
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (cleaned.startsWith('#')) {
           const id = cleaned.slice(1);
-          const wasOnPage = Boolean(activePageSlug);
+          const wasOnPage = Boolean(activePageSlug) || activeTelehealth;
           if (wasOnPage) {
             setActivePageSlug(null);
+            setActiveTelehealth(false);
             window.history.pushState(null, '', window.location.pathname + window.location.search);
           }
           window.setTimeout(() => scrollToSectionId(id), wasOnPage ? 80 : 0);
@@ -432,9 +470,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       // section target
       const cleanId = target.replace(/^#/, '').trim();
-      const wasOnPage = Boolean(activePageSlug);
+      const wasOnPage = Boolean(activePageSlug) || activeTelehealth;
       if (wasOnPage) {
         setActivePageSlug(null);
+        setActiveTelehealth(false);
         window.history.pushState(null, '', window.location.pathname + window.location.search);
       }
       if (cleanId) {
@@ -1348,6 +1387,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             updatedBy: user.uid,
           });
         } else {
+          // Automatically snapshot the previous saved state into admin-only revisions
+          const prevPage = customPages.find((p) => p.id === page.id || p.id === docId);
+          if (prevPage) {
+            const revId = sanitizeId(`rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+            try {
+              await setDoc(doc(db, 'customPages', docId, 'revisions', revId), {
+                titleBn: prevPage.titleBn.slice(0, 160),
+                titleEn: prevPage.titleEn.slice(0, 160),
+                subtitleBn: (prevPage.subtitleBn || '').slice(0, 500),
+                subtitleEn: (prevPage.subtitleEn || '').slice(0, 500),
+                blocksJson: (prevPage.blocksJson || '[]').slice(0, 120000),
+                seoJson: (prevPage.seoJson || '{}').slice(0, 2000),
+                note: 'Auto-saved before update',
+                createdAt: serverTimestamp(),
+                createdBy: user.uid,
+                createdByEmail: (user.email || '').slice(0, 160),
+              });
+            } catch {
+              // Non-fatal: still save the primary page update
+            }
+          }
           await updateDoc(doc(db, 'customPages', docId), {
             ...normalized,
             updatedAt: serverTimestamp(),
@@ -1367,7 +1427,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
       }
     },
-    [user, isAdmin, lang, notify],
+    [user, isAdmin, customPages, lang, notify],
   );
 
   const deleteCustomPage = useCallback(
@@ -1422,6 +1482,147 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [user, isAdmin, lang, notify],
+  );
+
+  const uploadPageBlockImage: AppContextValue['uploadPageBlockImage'] = useCallback(
+    async (pageId, file) => {
+      if (!user || !isAdmin) {
+        return {
+          ok: false,
+          error: lang === 'bn' ? 'অ্যাডমিন অনুমতি প্রয়োজন।' : 'Admin access required.',
+        };
+      }
+      const safePageId = sanitizeId(pageId);
+      const optimized = await optimizeAndChunkPageImage(file);
+      if (!optimized.ok) {
+        return {
+          ok: false,
+          error: lang === 'bn' ? optimized.errorBn : optimized.errorEn,
+        };
+      }
+      const assetId = sanitizeId(
+        `pgimg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      );
+      try {
+        const batch = writeBatch(db);
+        optimized.chunks.forEach((chunkData, idx) => {
+          const chunkRef = doc(
+            db,
+            'customPages',
+            safePageId,
+            'assets',
+            `${assetId}-${idx}`,
+          );
+          batch.set(chunkRef, {
+            assetId,
+            mimeType: optimized.mimeType,
+            index: idx,
+            data: chunkData,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        return {
+          ok: true,
+          source: `pageasset:${assetId}`,
+          previewDataUrl: optimized.previewDataUrl,
+          width: optimized.width,
+          height: optimized.height,
+          approxBytes: optimized.approxBytes,
+        };
+      } catch (error) {
+        console.error('Page block image upload failed:', error);
+        return {
+          ok: false,
+          error:
+            lang === 'bn'
+              ? 'ছবি আপলোড করা যায়নি। আবার চেষ্টা করুন।'
+              : 'Could not upload image. Please try again.',
+        };
+      }
+    },
+    [user, isAdmin, lang],
+  );
+
+  const loadPageBlockAssets: AppContextValue['loadPageBlockAssets'] = useCallback(
+    async (pageId, assetIds) => {
+      const safePageId = sanitizeId(pageId);
+      const uniqueIds = Array.from(new Set(assetIds.filter(Boolean))).slice(0, 24);
+      if (uniqueIds.length === 0) return {};
+      const out: Record<string, string> = {};
+      await Promise.all(
+        uniqueIds.map(async (assetId) => {
+          const safeAssetId = sanitizeId(assetId);
+          try {
+            const snap = await getDocs(
+              query(
+                collection(db, 'customPages', safePageId, 'assets'),
+                where('assetId', '==', safeAssetId),
+                limit(6),
+              ),
+            );
+            if (snap.empty) return;
+            const rows = snap.docs
+              .map(
+                (d) =>
+                  d.data() as {
+                    index: number;
+                    data: string;
+                    mimeType: string;
+                  },
+              )
+              .sort((a, b) => a.index - b.index);
+            const mime = rows[0]?.mimeType || 'image/webp';
+            out[safeAssetId] = `data:${mime};base64,${rows.map((r) => r.data).join('')}`;
+          } catch {
+            // Silently skip missing chunk
+          }
+        }),
+      );
+      return out;
+    },
+    [],
+  );
+
+  const loadPageRevisions: AppContextValue['loadPageRevisions'] = useCallback(
+    async (pageId) => {
+      if (!user || !isAdmin) return [];
+      const safePageId = sanitizeId(pageId);
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'customPages', safePageId, 'revisions'), limit(20)),
+        );
+        const rows = snap.docs.map((d) => ({
+          ...(d.data() as Omit<PageRevisionSnapshot, 'id'>),
+          id: d.id,
+        }));
+        rows.sort((a, b) => {
+          const aSec = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const bSec = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return bSec - aSec;
+        });
+        return rows;
+      } catch {
+        return [];
+      }
+    },
+    [user, isAdmin],
+  );
+
+  const deletePageRevision: AppContextValue['deletePageRevision'] = useCallback(
+    async (pageId, revId) => {
+      if (!user || !isAdmin) return false;
+      const safePageId = sanitizeId(pageId);
+      const safeRevId = sanitizeId(revId);
+      try {
+        await deleteDoc(doc(db, 'customPages', safePageId, 'revisions', safeRevId));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [user, isAdmin],
   );
 
   const saveSettings = useCallback(
@@ -2100,6 +2301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     menusUsingFallback,
     customPages,
     activePageSlug,
+    activeTelehealth,
     goHome,
     navigateTo,
     settings,
@@ -2125,6 +2327,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveCustomPage,
     deleteCustomPage,
     toggleCustomPagePublished,
+    uploadPageBlockImage,
+    loadPageBlockAssets,
+    loadPageRevisions,
+    deletePageRevision,
     saveSettings,
     uploadedFonts,
     fontsLoading,

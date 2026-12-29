@@ -182,7 +182,7 @@ service cloud.firestore {
           'slug', 'published', 'titleBn', 'titleEn',
           'subtitleBn', 'subtitleEn', 'bodyBn', 'bodyEn',
           'imageUrl', 'ctaLabelBn', 'ctaLabelEn', 'ctaTarget',
-          'items', 'createdAt', 'updatedAt', 'updatedBy'
+          'items', 'blocksJson', 'seoJson', 'createdAt', 'updatedAt', 'updatedBy'
         ])
         && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$')
         && data.published is bool
@@ -198,7 +198,41 @@ service cloud.firestore {
         && data.ctaTarget is string && data.ctaTarget.size() <= 300
         && data.items is list && data.items.size() <= 24
         && (data.items.size() == 0 || data.items[0] is map)
+        && (!('blocksJson' in data) || (data.blocksJson is string && data.blocksJson.size() <= 120000))
+        && (!('seoJson' in data) || (data.seoJson is string && data.seoJson.size() <= 2000))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidPageRevision(data) {
+      return data.keys().hasAll([
+          'titleBn', 'titleEn', 'blocksJson', 'createdAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn',
+          'blocksJson', 'seoJson', 'note',
+          'createdAt', 'createdBy', 'createdByEmail'
+        ])
+        && data.titleBn is string && data.titleBn.size() <= 160
+        && data.titleEn is string && data.titleEn.size() <= 160
+        && (!('subtitleBn' in data) || (data.subtitleBn is string && data.subtitleBn.size() <= 500))
+        && (!('subtitleEn' in data) || (data.subtitleEn is string && data.subtitleEn.size() <= 500))
+        && data.blocksJson is string && data.blocksJson.size() <= 120000
+        && (!('seoJson' in data) || (data.seoJson is string && data.seoJson.size() <= 2000))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && data.createdAt is timestamp
+        && data.createdBy is string && data.createdBy == request.auth.uid
+        && (!('createdByEmail' in data) || (data.createdByEmail is string && data.createdByEmail.size() <= 160));
+    }
+
+    function isValidPageAssetChunk(data) {
+      return data.keys().hasAll(['assetId', 'mimeType', 'index', 'data', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['assetId', 'mimeType', 'index', 'data', 'updatedAt', 'updatedBy'])
+        && data.assetId is string && isValidId(data.assetId)
+        && data.mimeType is string && data.mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && data.index is number && data.index >= 0 && data.index <= 5
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 450000
         && data.updatedAt is timestamp
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
@@ -348,6 +382,132 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
 
+    function isValidTelehealthConfig(data) {
+      return data.keys().hasAll([
+          'agoraEnabled', 'agoraAppId', 'sslcommerzEnabled', 'sslcommerzMode',
+          'currency', 'aiAssistantEnabled', 'defaultDurationMin',
+          'instructionsBn', 'instructionsEn', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'agoraEnabled', 'agoraAppId', 'sslcommerzEnabled', 'sslcommerzMode',
+          'currency', 'aiAssistantEnabled', 'defaultDurationMin',
+          'instructionsBn', 'instructionsEn', 'updatedAt', 'updatedBy'
+        ])
+        && data.agoraEnabled is bool
+        && data.agoraAppId is string
+        && (data.agoraAppId == '' || data.agoraAppId.matches('^[a-fA-F0-9]{32}$'))
+        && data.sslcommerzEnabled is bool
+        && data.sslcommerzMode is string && data.sslcommerzMode in ['sandbox', 'live']
+        && data.currency is string && data.currency in ['BDT', 'USD']
+        && data.aiAssistantEnabled is bool
+        && data.defaultDurationMin is number && data.defaultDurationMin >= 15 && data.defaultDurationMin <= 120
+        && data.instructionsBn is string && data.instructionsBn.size() <= 600
+        && data.instructionsEn is string && data.instructionsEn.size() <= 600
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidTherapistProfile(data) {
+      return data.keys().hasAll([
+          'therapistUid', 'email', 'nameBn', 'nameEn',
+          'specialtyBn', 'specialtyEn', 'credentialsBn', 'credentialsEn',
+          'bioBn', 'bioEn', 'photoUrl', 'feeBdt', 'durationMin',
+          'experienceYears', 'availabilityBn', 'availabilityEn',
+          'active', 'order', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'therapistUid', 'email', 'nameBn', 'nameEn',
+          'specialtyBn', 'specialtyEn', 'credentialsBn', 'credentialsEn',
+          'bioBn', 'bioEn', 'photoUrl', 'feeBdt', 'durationMin',
+          'experienceYears', 'availabilityBn', 'availabilityEn',
+          'active', 'order', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.therapistUid is string && data.therapistUid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 100
+        && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100
+        && data.specialtyBn is string && data.specialtyBn.size() >= 1 && data.specialtyBn.size() <= 120
+        && data.specialtyEn is string && data.specialtyEn.size() >= 1 && data.specialtyEn.size() <= 120
+        && data.credentialsBn is string && data.credentialsBn.size() <= 160
+        && data.credentialsEn is string && data.credentialsEn.size() <= 160
+        && data.bioBn is string && data.bioBn.size() <= 800
+        && data.bioEn is string && data.bioEn.size() <= 800
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.feeBdt is number && data.feeBdt >= 0 && data.feeBdt <= 50000
+        && data.durationMin is number && data.durationMin >= 15 && data.durationMin <= 120
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+        && data.availabilityBn is string && data.availabilityBn.size() <= 160
+        && data.availabilityEn is string && data.availabilityEn.size() <= 160
+        && data.active is bool
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidTelehealthSession(data) {
+      return data.keys().hasAll([
+          'patientUid', 'patientEmail', 'patientName', 'childName', 'childAge',
+          'phone', 'concernNotes', 'therapistId', 'therapistUid',
+          'therapistNameBn', 'therapistNameEn', 'scheduledAt',
+          'durationMin', 'feeBdt', 'currency', 'channelName',
+          'paymentStatus', 'paymentMethod', 'tranId', 'valId',
+          'status', 'prescriptionApproved', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'patientUid', 'patientEmail', 'patientName', 'childName', 'childAge',
+          'phone', 'concernNotes', 'therapistId', 'therapistUid',
+          'therapistNameBn', 'therapistNameEn', 'scheduledAt',
+          'durationMin', 'feeBdt', 'currency', 'channelName',
+          'paymentStatus', 'paymentMethod', 'tranId', 'valId',
+          'status', 'prescriptionApproved', 'createdAt', 'updatedAt'
+        ])
+        && data.patientUid is string && isValidId(data.patientUid)
+        && data.patientEmail is string && data.patientEmail.size() <= 160
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
+        && data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 100
+        && data.childAge is string && data.childAge.size() >= 1 && data.childAge.size() <= 40
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 25 && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && data.concernNotes is string && data.concernNotes.size() <= 1000
+        && data.therapistId is string && isValidId(data.therapistId)
+        && data.therapistUid is string && data.therapistUid.size() <= 128
+        && data.therapistNameBn is string && data.therapistNameBn.size() >= 1 && data.therapistNameBn.size() <= 100
+        && data.therapistNameEn is string && data.therapistNameEn.size() >= 1 && data.therapistNameEn.size() <= 100
+        && data.scheduledAt is string && data.scheduledAt.size() >= 4 && data.scheduledAt.size() <= 40
+        && data.durationMin is number && data.durationMin >= 15 && data.durationMin <= 120
+        && data.feeBdt is number && data.feeBdt >= 0 && data.feeBdt <= 50000
+        && data.currency is string && data.currency in ['BDT', 'USD']
+        && data.channelName is string && data.channelName.size() >= 6 && data.channelName.size() <= 64 && data.channelName.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.paymentStatus is string && data.paymentStatus in ['pending', 'paid', 'failed', 'cancelled', 'refunded']
+        && data.paymentMethod is string && data.paymentMethod.size() <= 40
+        && data.tranId is string && data.tranId.size() <= 64
+        && data.valId is string && data.valId.size() <= 80
+        && data.status is string && data.status in ['awaiting_payment', 'confirmed', 'in_progress', 'completed', 'cancelled']
+        && data.prescriptionApproved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionClinicalNote(data) {
+      return data.keys().hasAll(['approved', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'transcriptText', 'aiSummaryBn', 'aiSummaryEn',
+          'actionPlanJson', 'citationsJson', 'therapistFinalNote',
+          'approved', 'approvedAt', 'approvedBy', 'updatedAt', 'updatedBy'
+        ])
+        && (!('transcriptText' in data) || (data.transcriptText is string && data.transcriptText.size() <= 30000))
+        && (!('aiSummaryBn' in data) || (data.aiSummaryBn is string && data.aiSummaryBn.size() <= 2500))
+        && (!('aiSummaryEn' in data) || (data.aiSummaryEn is string && data.aiSummaryEn.size() <= 2500))
+        && (!('actionPlanJson' in data) || (data.actionPlanJson is string && data.actionPlanJson.size() <= 25000))
+        && (!('citationsJson' in data) || (data.citationsJson is string && data.citationsJson.size() <= 15000))
+        && (!('therapistFinalNote' in data) || (data.therapistFinalNote is string && data.therapistFinalNote.size() <= 8000))
+        && data.approved is bool
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
     // ---------- /siteSections ----------
     match /siteSections/{sectionId} {
       allow get: if isValidId(sectionId);
@@ -473,11 +633,45 @@ service cloud.firestore {
           'slug', 'published', 'titleBn', 'titleEn',
           'subtitleBn', 'subtitleEn', 'bodyBn', 'bodyEn',
           'imageUrl', 'ctaLabelBn', 'ctaLabelEn', 'ctaTarget',
-          'items', 'updatedAt', 'updatedBy'
+          'items', 'blocksJson', 'seoJson', 'updatedAt', 'updatedBy'
         ])
         && isAdmin();
 
       allow delete: if isValidId(pageId) && isAdmin();
+
+      match /assets/{chunkId} {
+        allow get, list: if isValidId(pageId)
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/customPages/$(pageId))
+              && get(/databases/$(database)/documents/customPages/$(pageId)).data.published == true
+            )
+          );
+
+        allow create, update: if isSignedIn()
+          && isValidId(pageId)
+          && isValidId(chunkId)
+          && isValidPageAssetChunk(incoming())
+          && incoming().updatedAt == request.time
+          && isAdmin();
+
+        allow delete: if isValidId(pageId) && isValidId(chunkId) && isAdmin();
+      }
+
+      match /revisions/{revId} {
+        allow get, list: if isValidId(pageId) && isAdmin();
+
+        allow create: if isSignedIn()
+          && isValidId(pageId)
+          && isValidId(revId)
+          && isValidPageRevision(incoming())
+          && incoming().createdAt == request.time
+          && isAdmin();
+
+        allow update: if false;
+        allow delete: if isValidId(pageId) && isValidId(revId) && isAdmin();
+      }
     }
 
     // ---------- /navMenus ----------
@@ -581,6 +775,145 @@ service cloud.firestore {
         && isAdmin();
 
       allow delete: if isValidId(docId) && docId == 'public' && isAdmin();
+    }
+
+    // ---------- /telehealthConfig (Public Non-Secret Agora/SSLCommerz Config) ----------
+    match /telehealthConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'public';
+      allow list: if false;
+
+      allow create, update: if isSignedIn()
+        && isValidId(docId)
+        && docId == 'public'
+        && isValidTelehealthConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if isValidId(docId) && docId == 'public' && isAdmin();
+    }
+
+    // ---------- /therapists (Public Directory + RBAC UID link) ----------
+    match /therapists/{therapistId} {
+      allow get: if isValidId(therapistId) && (
+        resource.data.active == true
+        || isAdmin()
+        || (isSignedIn() && resource.data.therapistUid == request.auth.uid)
+      );
+      allow list: if resource.data.active == true
+        || isAdmin()
+        || (isSignedIn() && resource.data.therapistUid == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(therapistId)
+        && isValidTherapistProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(therapistId)
+        && isValidTherapistProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if isValidId(therapistId) && isAdmin();
+    }
+
+    // ---------- /telehealthSessions (Strict RBAC: Patient / Therapist / Admin) ----------
+    match /telehealthSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (
+        isAdmin()
+        || resource.data.patientUid == request.auth.uid
+        || resource.data.therapistUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.patientUid == request.auth.uid
+        || resource.data.therapistUid == request.auth.uid
+      );
+
+      allow create: if isVerifiedEmail()
+        && isValidId(sessionId)
+        && isValidTelehealthSession(incoming())
+        && incoming().patientUid == request.auth.uid
+        && incoming().paymentStatus == 'pending'
+        && incoming().status == 'awaiting_payment'
+        && incoming().prescriptionApproved == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(sessionId)
+        && isValidTelehealthSession(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isVerifiedEmail()
+            && existing().therapistUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'prescriptionApproved', 'updatedAt'
+            ])
+          )
+          || (
+            isVerifiedEmail()
+            && existing().patientUid == request.auth.uid
+            && (
+              (
+                existing().paymentStatus == 'pending'
+                && incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+              || (
+                existing().paymentStatus == 'pending'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['tranId', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(sessionId) && isAdmin();
+
+      // ---------- /telehealthSessions/{sessionId}/notes (Clinical Privacy) ----------
+      match /notes/{noteId} {
+        allow get: if isValidId(sessionId) && isSignedIn() && noteId in ['draft', 'approved_prescription'] && (
+          isAdmin()
+          || (
+            exists(/databases/$(database)/documents/telehealthSessions/$(sessionId))
+            && get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data.therapistUid == request.auth.uid
+          )
+          || (
+            noteId == 'approved_prescription'
+            && resource.data.approved == true
+            && exists(/databases/$(database)/documents/telehealthSessions/$(sessionId))
+            && get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data.patientUid == request.auth.uid
+          )
+        );
+        allow list: if isValidId(sessionId) && isSignedIn() && (
+          isAdmin()
+          || (
+            exists(/databases/$(database)/documents/telehealthSessions/$(sessionId))
+            && get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data.therapistUid == request.auth.uid
+          )
+        );
+
+        allow create, update: if isVerifiedEmail()
+          && isValidId(sessionId)
+          && noteId in ['draft', 'approved_prescription']
+          && isValidSessionClinicalNote(incoming())
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/telehealthSessions/$(sessionId))
+              && get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data.therapistUid == request.auth.uid
+            )
+          );
+
+        allow delete: if isValidId(sessionId) && isAdmin();
+      }
     }
   }
 }

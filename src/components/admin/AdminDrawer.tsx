@@ -23,6 +23,7 @@ import { useApp, type AdminTab } from '../../context/AppContext';
 import { FontManagerPanel } from './FontManagerPanel';
 import { HeroMediaPanel } from './HeroMediaPanel';
 import { TrackingPanel } from './TrackingPanel';
+import { TelehealthPanel } from './TelehealthPanel';
 import {
   ASSETS,
   createEmptyCustomPage,
@@ -343,6 +344,7 @@ export function AdminDrawer({
                   { id: 'menus', bn: 'মেনু ও সাবমেনু', en: 'Menus' },
                   { id: 'pages', bn: 'পেইজসমূহ', en: 'Pages' },
                   { id: 'fonts', bn: 'ফন্ট', en: 'Fonts' },
+                  { id: 'telehealth', bn: 'টেলিহেলথ', en: 'Telehealth' },
                   { id: 'bookings', bn: 'বুকিং ইনবক্স', en: 'Bookings' },
                   { id: 'tracking', bn: 'ট্র্যাকিং', en: 'Tracking' },
                   { id: 'settings', bn: 'ক্লিনিক সেটিংস', en: 'Settings' },
@@ -961,6 +963,9 @@ export function AdminDrawer({
 
               {/* ---------- FONTS TAB ---------- */}
               {activeAdminTab === 'fonts' && <FontManagerPanel />}
+
+              {/* ---------- TELEHEALTH TAB ---------- */}
+              {activeAdminTab === 'telehealth' && <TelehealthPanel />}
 
               {/* ---------- TRACKING TAB ---------- */}
               {activeAdminTab === 'tracking' && <TrackingPanel />}

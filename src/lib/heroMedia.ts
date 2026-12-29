@@ -306,6 +306,34 @@ export async function optimizeAndChunkHeroImage(
     };
   }
 
+  // Verify actual binary magic bytes (reject renamed SVG/HTML/executable files)
+  try {
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const isPng =
+      header.length >= 8 &&
+      header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47;
+    const isJpeg =
+      header.length >= 3 &&
+      header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+    const isWebp =
+      header.length >= 12 &&
+      header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46 &&
+      header[8] === 0x57 && header[9] === 0x45 && header[10] === 0x42 && header[11] === 0x50;
+    if (!isPng && !isJpeg && !isWebp) {
+      return {
+        ok: false,
+        errorBn: 'ফাইলটি সঠিক ছবি নয় (PNG, JPG বা WebP ফরম্যাট ব্যবহার করুন)।',
+        errorEn: 'File signature does not match a valid PNG, JPG, or WebP image.',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      errorBn: 'ফাইলটি যাচাই করা যায়নি।',
+      errorEn: 'Could not verify image file header.',
+    };
+  }
+
   const maxW = HERO_DEVICE_SPECS[slot].maxUploadWidth;
 
   const dataUrl = await new Promise<string>((resolve, reject) => {

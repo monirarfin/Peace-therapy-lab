@@ -1,6 +1,15 @@
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Edit3, Globe, MessageCircle, Phone } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { buildWhatsAppUrl, isSafeHref } from '../lib/validation';
+import {
+  applyPageSeoMeta,
+  extractPageAssetId,
+  parsePageBlocks,
+  parsePageSeo,
+  restoreDefaultSeoMeta,
+} from '../lib/pageBlocks';
+import { PageBlockListRenderer } from './PageBlockRenderer';
 import { SafeImage } from './sections/CoreSections';
 import type { CustomPage } from '../types';
 
@@ -11,9 +20,52 @@ export function CustomPageView({
   slug: string;
   onEditPage: (page: CustomPage) => void;
 }) {
-  const { lang, setLang, customPages, isAdmin, settings, goHome, navigateTo } = useApp();
+  const { lang, setLang, customPages, isAdmin, settings, goHome, navigateTo, loadPageBlockAssets } = useApp();
+  const [pageAssets, setPageAssets] = useState<Record<string, string>>({});
 
   const page = customPages.find((p) => p.slug === slug && (p.published || isAdmin));
+  const modularBlocks = useMemo(() => parsePageBlocks(page?.blocksJson), [page?.blocksJson]);
+
+  useEffect(() => {
+    if (!page || modularBlocks.length === 0) return;
+    const ids: string[] = [];
+    modularBlocks.forEach((b) => {
+      const aid = extractPageAssetId(b.image?.source);
+      if (aid && !pageAssets[aid]) ids.push(aid);
+    });
+    if (ids.length === 0) return;
+    let active = true;
+    void loadPageBlockAssets(page.id, ids).then((resolved) => {
+      if (active && Object.keys(resolved).length > 0) {
+        setPageAssets((prev) => ({ ...prev, ...resolved }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [page, modularBlocks, loadPageBlockAssets, pageAssets]);
+
+  useEffect(() => {
+    if (!page) return;
+    const seo = parsePageSeo(page.seoJson);
+    const metaTitle =
+      lang === 'bn'
+        ? seo.metaTitleBn || page.titleBn || page.titleEn
+        : seo.metaTitleEn || page.titleEn || page.titleBn;
+    const metaDesc =
+      lang === 'bn'
+        ? seo.metaDescBn || page.subtitleBn || page.subtitleEn || (page.bodyBn || '').slice(0, 160)
+        : seo.metaDescEn || page.subtitleEn || page.subtitleBn || (page.bodyEn || '').slice(0, 160);
+    applyPageSeoMeta({
+      title: metaTitle,
+      description: metaDesc,
+      ogImageUrl: seo.ogImageUrl || page.imageUrl,
+      noIndex: seo.noIndex,
+    });
+    return () => {
+      restoreDefaultSeoMeta();
+    };
+  }, [page, lang]);
 
   const waHref = buildWhatsAppUrl(
     settings.whatsapp,
@@ -126,64 +178,76 @@ export function CustomPageView({
           )}
         </div>
 
-        {/* Cover image */}
-        {page.imageUrl && (
-          <div className="rounded-3xl overflow-hidden bg-white border border-[#DCE7F2] p-2">
-            <div className="aspect-[16/9] w-full rounded-[18px] overflow-hidden bg-[#EEF5FB]">
-              <SafeImage
-                src={page.imageUrl}
-                alt={title}
-                fallbackTitle={title}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Main narrative body */}
-        {body && (
-          <div className="bg-white border border-[#DCE7F2] rounded-3xl p-6 sm:p-10">
-            <div className="text-sm sm:text-base text-[#334863] leading-[1.85] whitespace-pre-line max-w-3xl">
-              {body}
-            </div>
-          </div>
-        )}
-
-        {/* Structured cards/blocks */}
-        {page.items.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {page.items.map((item) => {
-              const itemTitle = lang === 'bn' ? item.titleBn || item.titleEn : item.titleEn || item.titleBn;
-              const itemDesc = lang === 'bn' ? item.descBn || item.descEn : item.descEn || item.descBn;
-              return (
-                <div
-                  key={item.id}
-                  className="bg-white border border-[#DCE7F2] rounded-2xl overflow-hidden flex flex-col"
-                >
-                  {item.imageUrl && (
-                    <div className="aspect-[16/10] w-full bg-[#EEF5FB] overflow-hidden">
-                      <SafeImage
-                        src={item.imageUrl}
-                        alt={itemTitle}
-                        fallbackTitle={itemTitle}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  )}
-                  <div className="p-6 flex-1 flex flex-col">
-                    <h2 className="text-lg font-semibold text-[#12366A] mb-2">
-                      {itemTitle}
-                    </h2>
-                    {itemDesc && (
-                      <p className="text-sm text-[#5F738D] leading-[1.7] whitespace-pre-line">
-                        {itemDesc}
-                      </p>
-                    )}
-                  </div>
+        {/* Modular Blocks (when configured in Page Builder) */}
+        {modularBlocks.length > 0 ? (
+          <PageBlockListRenderer
+            blocks={modularBlocks}
+            lang={lang}
+            pageAssets={pageAssets}
+            onNavigate={navigateTo}
+          />
+        ) : (
+          <>
+            {/* Cover image (legacy fallback) */}
+            {page.imageUrl && (
+              <div className="rounded-3xl overflow-hidden bg-white border border-[#DCE7F2] p-2">
+                <div className="aspect-[16/9] w-full rounded-[18px] overflow-hidden bg-[#EEF5FB]">
+                  <SafeImage
+                    src={page.imageUrl}
+                    alt={title}
+                    fallbackTitle={title}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            )}
+
+            {/* Main narrative body (legacy fallback) */}
+            {body && (
+              <div className="bg-white border border-[#DCE7F2] rounded-3xl p-6 sm:p-10">
+                <div className="text-sm sm:text-base text-[#334863] leading-[1.85] whitespace-pre-line max-w-3xl">
+                  {body}
+                </div>
+              </div>
+            )}
+
+            {/* Structured cards/blocks (legacy fallback) */}
+            {page.items.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                {page.items.map((item) => {
+                  const itemTitle = lang === 'bn' ? item.titleBn || item.titleEn : item.titleEn || item.titleBn;
+                  const itemDesc = lang === 'bn' ? item.descBn || item.descEn : item.descEn || item.descBn;
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-white border border-[#DCE7F2] rounded-2xl overflow-hidden flex flex-col"
+                    >
+                      {item.imageUrl && (
+                        <div className="aspect-[16/10] w-full bg-[#EEF5FB] overflow-hidden">
+                          <SafeImage
+                            src={item.imageUrl}
+                            alt={itemTitle}
+                            fallbackTitle={itemTitle}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="p-6 flex-1 flex flex-col">
+                        <h2 className="text-lg font-semibold text-[#12366A] mb-2">
+                          {itemTitle}
+                        </h2>
+                        {itemDesc && (
+                          <p className="text-sm text-[#5F738D] leading-[1.7] whitespace-pre-line">
+                            {itemDesc}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
 
         {/* Quiet CTA & Contact card */}

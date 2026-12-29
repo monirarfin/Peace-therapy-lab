@@ -338,6 +338,8 @@
         "ctaLabelEn": { "type": "string", "maxLength": 60 },
         "ctaTarget": { "type": "string", "maxLength": 300 },
         "items": { "type": "array", "description": "Bounded array (max 24) of structured blocks." },
+        "blocksJson": { "type": "string", "maxLength": 120000, "description": "JSON-serialized structured modular page blocks (rich text AST, tables, images, video galleries, callouts, split media, FAQ, CTA, dividers) with pixel-perfect typography & spacing." },
+        "seoJson": { "type": "string", "maxLength": 2000, "description": "JSON-serialized per-page SEO title, description, canonical/OG image URL, and noIndex flag." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
@@ -469,6 +471,38 @@
       },
       "required": ["assetId", "slot", "mimeType", "index", "data", "updatedAt", "updatedBy"]
     },
+    "PageAssetChunk": {
+      "title": "PageAssetChunk",
+      "description": "Bounded compressed base64 slice of an admin-uploaded image inside a custom page block.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "mimeType": { "type": "string", "enum": ["image/webp", "image/jpeg", "image/png"] },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["assetId", "mimeType", "index", "data", "updatedAt", "updatedBy"]
+    },
+    "PageRevision": {
+      "title": "PageRevision",
+      "description": "Admin-only version snapshot of a custom page allowing safe one-click restore.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string", "maxLength": 160 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "subtitleBn": { "type": "string", "maxLength": 500 },
+        "subtitleEn": { "type": "string", "maxLength": 500 },
+        "blocksJson": { "type": "string", "maxLength": 120000 },
+        "seoJson": { "type": "string", "maxLength": 2000 },
+        "note": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["titleBn", "titleEn", "blocksJson", "createdAt", "createdBy"]
+    },
     "TrackingConfig": {
       "title": "TrackingConfig",
       "description": "Public, non-secret Meta Pixel, CAPI toggle, GA4, GTM, domain verification, consent banner, and event flags managed by admins. Server access tokens are NEVER stored here.",
@@ -519,6 +553,151 @@
         "updatedAt",
         "updatedBy"
       ]
+    },
+    "TelehealthConfig": {
+      "title": "TelehealthConfig",
+      "description": "Public non-secret telehealth configuration (Agora App ID, SSLCommerz mode, AI assistant toggle).",
+      "type": "object",
+      "properties": {
+        "agoraEnabled": { "type": "boolean" },
+        "agoraAppId": { "type": "string", "maxLength": 32 },
+        "sslcommerzEnabled": { "type": "boolean" },
+        "sslcommerzMode": { "type": "string", "enum": ["sandbox", "live"] },
+        "currency": { "type": "string", "enum": ["BDT", "USD"] },
+        "aiAssistantEnabled": { "type": "boolean" },
+        "defaultDurationMin": { "type": "number" },
+        "instructionsBn": { "type": "string", "maxLength": 600 },
+        "instructionsEn": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "agoraEnabled",
+        "agoraAppId",
+        "sslcommerzEnabled",
+        "sslcommerzMode",
+        "currency",
+        "aiAssistantEnabled",
+        "defaultDurationMin",
+        "instructionsBn",
+        "instructionsEn",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "TherapistProfile": {
+      "title": "TherapistProfile",
+      "description": "Therapist directory record linked to a Firebase UID for RBAC video consultations.",
+      "type": "object",
+      "properties": {
+        "therapistUid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "nameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "specialtyBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "specialtyEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "credentialsBn": { "type": "string", "maxLength": 160 },
+        "credentialsEn": { "type": "string", "maxLength": 160 },
+        "bioBn": { "type": "string", "maxLength": 800 },
+        "bioEn": { "type": "string", "maxLength": 800 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "feeBdt": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "experienceYears": { "type": "number" },
+        "availabilityBn": { "type": "string", "maxLength": 160 },
+        "availabilityEn": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "therapistUid",
+        "email",
+        "nameBn",
+        "nameEn",
+        "specialtyBn",
+        "specialtyEn",
+        "feeBdt",
+        "durationMin",
+        "active",
+        "order",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "TelehealthSession": {
+      "title": "TelehealthSession",
+      "description": "Private RBAC-isolated paid video consultation booking between patient/parent and assigned therapist.",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "patientEmail": { "type": "string", "maxLength": 160 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "childName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "childAge": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 25 },
+        "concernNotes": { "type": "string", "maxLength": 1000 },
+        "therapistId": { "type": "string", "maxLength": 128 },
+        "therapistUid": { "type": "string", "maxLength": 128 },
+        "therapistNameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "therapistNameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "scheduledAt": { "type": "string", "maxLength": 40 },
+        "durationMin": { "type": "number" },
+        "feeBdt": { "type": "number" },
+        "currency": { "type": "string", "enum": ["BDT", "USD"] },
+        "channelName": { "type": "string", "maxLength": 64 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "cancelled", "refunded"] },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "tranId": { "type": "string", "maxLength": 64 },
+        "valId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["awaiting_payment", "confirmed", "in_progress", "completed", "cancelled"] },
+        "prescriptionApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "patientUid",
+        "patientName",
+        "childName",
+        "childAge",
+        "phone",
+        "therapistId",
+        "therapistUid",
+        "therapistNameBn",
+        "therapistNameEn",
+        "scheduledAt",
+        "durationMin",
+        "feeBdt",
+        "currency",
+        "channelName",
+        "paymentStatus",
+        "status",
+        "prescriptionApproved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SessionClinicalNote": {
+      "title": "SessionClinicalNote",
+      "description": "Session transcript, AI research-backed prescription draft, and therapist-approved care plan.",
+      "type": "object",
+      "properties": {
+        "transcriptText": { "type": "string", "maxLength": 30000 },
+        "aiSummaryBn": { "type": "string", "maxLength": 2500 },
+        "aiSummaryEn": { "type": "string", "maxLength": 2500 },
+        "actionPlanJson": { "type": "string", "maxLength": 25000 },
+        "citationsJson": { "type": "string", "maxLength": 15000 },
+        "therapistFinalNote": { "type": "string", "maxLength": 8000 },
+        "approved": { "type": "boolean" },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["approved", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -541,6 +720,14 @@
     "/customPages/{pageId}": {
       "schema": { "$ref": "#/entities/CustomPage" },
       "description": "Publicly readable published custom pages; writable only by admins."
+    },
+    "/customPages/{pageId}/assets/{chunkId}": {
+      "schema": { "$ref": "#/entities/PageAssetChunk" },
+      "description": "Compressed image chunks for custom page blocks; writable only by admins, readable on published pages or by admins."
+    },
+    "/customPages/{pageId}/revisions/{revId}": {
+      "schema": { "$ref": "#/entities/PageRevision" },
+      "description": "Strictly admin-only version history snapshots for custom pages."
     },
     "/navMenus/{menuId}": {
       "schema": { "$ref": "#/entities/NavMenu" },
@@ -565,6 +752,22 @@
     "/trackingConfig/{docId}": {
       "schema": { "$ref": "#/entities/TrackingConfig" },
       "description": "Public non-secret tracking configuration (public); writable only by verified admins."
+    },
+    "/telehealthConfig/{docId}": {
+      "schema": { "$ref": "#/entities/TelehealthConfig" },
+      "description": "Public non-secret telehealth configuration including Agora App ID (public); writable only by admins."
+    },
+    "/therapists/{therapistId}": {
+      "schema": { "$ref": "#/entities/TherapistProfile" },
+      "description": "Active therapist directory readable publicly; managed only by admins."
+    },
+    "/telehealthSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TelehealthSession" },
+      "description": "RBAC-isolated telehealth consultation sessions accessible only to patient, assigned therapist, or admin."
+    },
+    "/telehealthSessions/{sessionId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SessionClinicalNote" },
+      "description": "Private clinical draft notes and transcripts (therapist/admin only) and approved care plan (patient readable only when approved == true)."
     }
   }
 }

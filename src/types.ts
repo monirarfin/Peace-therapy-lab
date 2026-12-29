@@ -259,10 +259,327 @@ export interface CustomPage {
   ctaLabelEn: string;
   ctaTarget: string;
   items: SectionItem[];
+  blocksJson?: string;
+  seoJson?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedBy?: string;
 }
+
+export interface PageSeoConfig {
+  metaTitleBn: string;
+  metaTitleEn: string;
+  metaDescBn: string;
+  metaDescEn: string;
+  ogImageUrl: string;
+  noIndex: boolean;
+}
+
+export interface PageRevisionSnapshot {
+  id: string;
+  titleBn: string;
+  titleEn: string;
+  subtitleBn?: string;
+  subtitleEn?: string;
+  blocksJson: string;
+  seoJson?: string;
+  note?: string;
+  createdAt?: unknown;
+  createdBy: string;
+  createdByEmail?: string;
+}
+
+export type PageBlockType =
+  | 'rich_text'
+  | 'image'
+  | 'video_gallery'
+  | 'table'
+  | 'split_media'
+  | 'callout'
+  | 'faq'
+  | 'cta'
+  | 'divider';
+
+export type BlockWidth = 'narrow' | 'medium' | 'wide' | 'full';
+export type BlockShadow = 'none' | 'soft' | 'medium';
+export type TextAlignMode = 'left' | 'center' | 'right' | 'justify';
+
+export interface BlockStyle {
+  paddingTop: number;
+  paddingBottom: number;
+  paddingX: number;
+  marginTop: number;
+  marginBottom: number;
+  maxWidth: BlockWidth;
+  bgColor: string; // 'transparent' | hex
+  borderColor: string; // 'transparent' | hex
+  borderRadius: number; // 0..32
+  shadow: BlockShadow;
+}
+
+export interface TypographyStyle {
+  fontKey: string; // '' (inherit) | preset key | custom:<fontId>
+  fontSizePx: number; // 12..64
+  fontWeight: number; // 400..800
+  lineHeight: number; // 1.1..2.4
+  letterSpacingEm: number; // -0.04..0.15
+  textAlign: TextAlignMode;
+  textColor: string; // '' (inherit) | hex
+}
+
+export interface RichInlineSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  color?: string;
+  highlight?: string;
+  href?: string;
+}
+
+export interface RichParagraphNode {
+  kind: 'p' | 'h2' | 'h3' | 'quote' | 'ul' | 'ol';
+  spans: RichInlineSpan[];
+  items?: RichInlineSpan[][]; // For ul/ol lists
+}
+
+export interface ImageConfig {
+  source: string; // '', https://..., /..., or pageasset:<assetId>
+  alt: string;
+  captionBn: string;
+  captionEn: string;
+  widthPercent: number; // 25..100
+  aspectRatio: 'auto' | '16/9' | '4/3' | '1/1' | '21/9' | 'fixed';
+  fixedHeightPx: number; // 160..720
+  objectFit: 'cover' | 'contain';
+  objectPosition: 'top' | 'center' | 'bottom';
+  borderRadius: number; // 0..32
+  shadow: BlockShadow;
+  brightness: number; // 70..130
+  contrast: number; // 80..130
+  saturation: number; // 0..150
+  align: 'left' | 'center' | 'right';
+}
+
+export interface TableColumnDef {
+  id: string;
+  labelBn: string;
+  labelEn: string;
+  align: 'left' | 'center' | 'right';
+}
+
+export interface TableRowDef {
+  id: string;
+  cellsBn: string[];
+  cellsEn: string[];
+  highlight?: boolean;
+}
+
+export interface TableConfig {
+  titleBn: string;
+  titleEn: string;
+  subtitleBn: string;
+  subtitleEn: string;
+  styleVariant: 'minimal' | 'striped' | 'bordered' | 'elevated';
+  headerTone: 'navy' | 'blue' | 'sky' | 'green' | 'orange';
+  density: 'compact' | 'comfortable' | 'spacious';
+  searchable: boolean;
+  stickyFirstCol: boolean;
+  columns: TableColumnDef[];
+  rows: TableRowDef[];
+}
+
+export interface FaqEntry {
+  id: string;
+  qBn: string;
+  qEn: string;
+  aBn: string;
+  aEn: string;
+}
+
+export interface PageBlock {
+  id: string;
+  type: PageBlockType;
+  visible: boolean;
+  style: BlockStyle;
+  // rich_text & split_media text
+  typography?: TypographyStyle;
+  richBn?: RichParagraphNode[];
+  richEn?: RichParagraphNode[];
+  // image & split_media image
+  image?: ImageConfig;
+  // split_media layout
+  splitLayout?: 'image-left' | 'image-right';
+  splitRatio?: '40-60' | '50-50' | '60-40';
+  // callout
+  calloutTone?: 'info' | 'calm' | 'warm' | 'note' | 'neutral';
+  calloutTitleBn?: string;
+  calloutTitleEn?: string;
+  // table
+  table?: TableConfig;
+  // faq
+  faqTitleBn?: string;
+  faqTitleEn?: string;
+  faqs?: FaqEntry[];
+  // cta (also optional inside split_media)
+  ctaTitleBn?: string;
+  ctaTitleEn?: string;
+  ctaSubtitleBn?: string;
+  ctaSubtitleEn?: string;
+  ctaLabelBn?: string;
+  ctaLabelEn?: string;
+  ctaTarget?: string;
+  ctaVariant?: 'primary' | 'outline' | 'soft';
+  ctaAlign?: 'left' | 'center' | 'right';
+  // divider
+  dividerHeightPx?: number;
+  dividerLineStyle?: 'none' | 'solid' | 'dashed' | 'gradient';
+  dividerColor?: string;
+  // video_gallery
+  videoGallery?: VideoGalleryConfig;
+}
+
+export interface VideoGalleryItem {
+  id: string;
+  youtubeVideoId: string;
+  titleBn: string;
+  titleEn: string;
+  descBn: string;
+  descEn: string;
+}
+
+export interface VideoGalleryConfig {
+  titleBn: string;
+  titleEn: string;
+  subtitleBn: string;
+  subtitleEn: string;
+  columns: 1 | 2 | 3;
+  items: VideoGalleryItem[];
+}
+
+/* ---------- Telehealth (Agora + SSLCommerz + RBAC + AI Research Notes) ---------- */
+
+export interface TelehealthConfig {
+  agoraEnabled: boolean;
+  agoraAppId: string;
+  sslcommerzEnabled: boolean;
+  sslcommerzMode: 'sandbox' | 'live';
+  currency: 'BDT' | 'USD';
+  aiAssistantEnabled: boolean;
+  defaultDurationMin: number;
+  instructionsBn: string;
+  instructionsEn: string;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export interface TelehealthHealthStatus {
+  agoraCertificateConfigured: boolean;
+  sslcommerzConfigured: boolean;
+  sslcommerzIsLive: boolean;
+  aiConfigured: boolean;
+  checked: boolean;
+}
+
+export interface TherapistProfile {
+  id: string;
+  therapistUid: string;
+  email: string;
+  nameBn: string;
+  nameEn: string;
+  specialtyBn: string;
+  specialtyEn: string;
+  credentialsBn: string;
+  credentialsEn: string;
+  bioBn: string;
+  bioEn: string;
+  photoUrl: string;
+  feeBdt: number;
+  durationMin: number;
+  experienceYears: number;
+  availabilityBn: string;
+  availabilityEn: string;
+  active: boolean;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export type TelehealthPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+export type TelehealthSessionStatus =
+  | 'awaiting_payment'
+  | 'confirmed'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled';
+
+export interface TelehealthSession {
+  id: string;
+  patientUid: string;
+  patientEmail: string;
+  patientName: string;
+  childName: string;
+  childAge: string;
+  phone: string;
+  concernNotes: string;
+  therapistId: string;
+  therapistUid: string;
+  therapistNameBn: string;
+  therapistNameEn: string;
+  scheduledAt: string;
+  durationMin: number;
+  feeBdt: number;
+  currency: 'BDT' | 'USD';
+  channelName: string;
+  paymentStatus: TelehealthPaymentStatus;
+  paymentMethod: string;
+  tranId: string;
+  valId: string;
+  status: TelehealthSessionStatus;
+  prescriptionApproved: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ResearchCitation {
+  title: string;
+  url: string;
+  source?: string;
+}
+
+export interface ClinicalPlanIntervention {
+  title: string;
+  frequency: string;
+  homeActivity: string;
+  evidenceNote: string;
+}
+
+export interface ClinicalActionPlan {
+  clinicalImpression: string;
+  recommendedInterventions: ClinicalPlanIntervention[];
+  expectedTimelineRange: string;
+  milestoneCheckpoints: string[];
+  parentGuidance: string[];
+  redFlagsToEscalate: string[];
+  disclaimer: string;
+}
+
+export interface SessionClinicalNote {
+  transcriptText?: string;
+  aiSummaryBn?: string;
+  aiSummaryEn?: string;
+  actionPlanJson?: string;
+  citationsJson?: string;
+  therapistFinalNote?: string;
+  approved: boolean;
+  approvedAt?: unknown;
+  approvedBy?: string;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
 
 export const SECTION_TYPE_LABELS: Record<
   SectionType,

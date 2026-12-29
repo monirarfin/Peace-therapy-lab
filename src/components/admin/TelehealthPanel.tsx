@@ -1,0 +1,680 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Video,
+  CheckCircle2,
+  AlertCircle,
+  Save,
+  Plus,
+  Trash2,
+  Edit3,
+  RefreshCw,
+  ShieldCheck,
+  CreditCard,
+  Sparkles,
+  Users,
+  CalendarCheck,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import { db } from '../../lib/firebase';
+import { useApp } from '../../context/AppContext';
+import {
+  DEFAULT_TELEHEALTH_CONFIG,
+  DEFAULT_TELEHEALTH_HEALTH,
+  createEmptyTherapist,
+  isValidAgoraAppId,
+} from '../../lib/telehealth';
+import { VideoRoomModal } from '../telehealth/VideoRoomModal';
+import type {
+  TelehealthConfig,
+  TelehealthHealthStatus,
+  TelehealthPaymentStatus,
+  TelehealthSession,
+  TherapistProfile,
+} from '../../types';
+
+export function TelehealthPanel() {
+  const { lang, user, notify, navigateTo, setAdminDrawerOpen } = useApp();
+
+  const [config, setConfig] = useState<TelehealthConfig>(DEFAULT_TELEHEALTH_CONFIG);
+  const [health, setHealth] = useState<TelehealthHealthStatus>(DEFAULT_TELEHEALTH_HEALTH);
+  const [therapists, setTherapists] = useState<TherapistProfile[]>([]);
+  const [sessions, setSessions] = useState<TelehealthSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [savingConfig, setSavingConfig] = useState(false);
+
+  const [editingTherapist, setEditingTherapist] = useState<TherapistProfile | null>(null);
+  const [savingTherapist, setSavingTherapist] = useState(false);
+  const [activeCallSession, setActiveCallSession] = useState<TelehealthSession | null>(null);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [healthRes, tSnap, sSnap] = await Promise.all([
+        fetch('/api/telehealth/health').then((r) => r.json()).catch(() => null),
+        getDocs(query(collection(db, 'therapists'), orderBy('order', 'asc'))),
+        getDocs(query(collection(db, 'telehealthSessions'), orderBy('createdAt', 'desc'))),
+      ]);
+      if (healthRes) {
+        setHealth({
+          agoraCertificateConfigured: Boolean(healthRes.agoraCertificateConfigured),
+          sslcommerzConfigured: Boolean(healthRes.sslcommerzConfigured),
+          sslcommerzIsLive: Boolean(healthRes.sslcommerzIsLive),
+          aiConfigured: Boolean(healthRes.aiConfigured),
+          checked: true,
+        });
+      }
+      setTherapists(
+        tSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TherapistProfile, 'id'>) })),
+      );
+      setSessions(
+        sSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TelehealthSession, 'id'>) })),
+      );
+
+      // Config doc
+      const { getDoc } = await import('firebase/firestore');
+      const cfgSnap = await getDoc(doc(db, 'telehealthConfig', 'public'));
+      if (cfgSnap.exists()) {
+        setConfig({ ...DEFAULT_TELEHEALTH_CONFIG, ...(cfgSnap.data() as TelehealthConfig) });
+      }
+    } catch {
+      notify(lang === 'bn' ? 'টেলিহেলথ তথ্য লোড হয়নি।' : 'Could not load telehealth data.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanId = config.agoraAppId.trim();
+    if (!isValidAgoraAppId(cleanId)) {
+      notify(
+        lang === 'bn'
+          ? 'Agora App ID অবশ্যই ৩২ অক্ষরের হেক্সাডেসিমাল (0-9, a-f) হতে হবে।'
+          : 'Agora App ID must be a 32-character hex string.',
+        'error',
+      );
+      return;
+    }
+    setSavingConfig(true);
+    try {
+      await setDoc(doc(db, 'telehealthConfig', 'public'), {
+        agoraEnabled: Boolean(config.agoraEnabled),
+        agoraAppId: cleanId,
+        sslcommerzEnabled: Boolean(config.sslcommerzEnabled),
+        sslcommerzMode: config.sslcommerzMode === 'live' ? 'live' : 'sandbox',
+        currency: config.currency === 'USD' ? 'USD' : 'BDT',
+        aiAssistantEnabled: Boolean(config.aiAssistantEnabled),
+        defaultDurationMin: Math.min(120, Math.max(15, Number(config.defaultDurationMin) || 40)),
+        instructionsBn: (config.instructionsBn || '').slice(0, 600),
+        instructionsEn: (config.instructionsEn || '').slice(0, 600),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+      notify(
+        lang === 'bn' ? 'টেলিহেলথ ও Agora সেটিংস সেভ হয়েছে।' : 'Telehealth & Agora settings saved.',
+        'success',
+      );
+    } catch {
+      notify(lang === 'bn' ? 'সেটিংস সেভ করা যায়নি।' : 'Could not save settings.', 'error');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleSaveTherapist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !editingTherapist) return;
+    if (!editingTherapist.nameBn.trim() || !editingTherapist.nameEn.trim()) {
+      notify(lang === 'bn' ? 'থেরাপিস্টের নাম দিন।' : 'Enter therapist name.', 'error');
+      return;
+    }
+    setSavingTherapist(true);
+    try {
+      const id = editingTherapist.id;
+      const existing = therapists.find((t) => t.id === id);
+      await setDoc(doc(db, 'therapists', id), {
+        therapistUid: editingTherapist.therapistUid.trim(),
+        email: editingTherapist.email.trim().toLowerCase(),
+        nameBn: editingTherapist.nameBn.trim().slice(0, 100),
+        nameEn: editingTherapist.nameEn.trim().slice(0, 100),
+        specialtyBn: (editingTherapist.specialtyBn || 'স্পিচ থেরাপিস্ট').trim().slice(0, 120),
+        specialtyEn: (editingTherapist.specialtyEn || 'Speech Therapist').trim().slice(0, 120),
+        credentialsBn: editingTherapist.credentialsBn.trim().slice(0, 160),
+        credentialsEn: editingTherapist.credentialsEn.trim().slice(0, 160),
+        bioBn: editingTherapist.bioBn.trim().slice(0, 800),
+        bioEn: editingTherapist.bioEn.trim().slice(0, 800),
+        photoUrl: editingTherapist.photoUrl.trim().slice(0, 500),
+        feeBdt: Math.max(0, Math.min(50000, Number(editingTherapist.feeBdt) || 0)),
+        durationMin: Math.max(15, Math.min(120, Number(editingTherapist.durationMin) || 40)),
+        experienceYears: Math.max(0, Math.min(60, Number(editingTherapist.experienceYears) || 0)),
+        availabilityBn: editingTherapist.availabilityBn.trim().slice(0, 160),
+        availabilityEn: editingTherapist.availabilityEn.trim().slice(0, 160),
+        active: Boolean(editingTherapist.active),
+        order: Number(editingTherapist.order) || 0,
+        createdAt: existing?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+      setEditingTherapist(null);
+      notify(lang === 'bn' ? 'থেরাপিস্ট প্রোফাইল সেভ হয়েছে।' : 'Therapist profile saved.', 'success');
+      await loadAll();
+    } catch {
+      notify(lang === 'bn' ? 'থেরাপিস্ট সেভ করা যায়নি।' : 'Could not save therapist.', 'error');
+    } finally {
+      setSavingTherapist(false);
+    }
+  };
+
+  const handleDeleteTherapist = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'therapists', id));
+      setTherapists((prev) => prev.filter((t) => t.id !== id));
+      notify(lang === 'bn' ? 'থেরাপিস্ট মুছে ফেলা হয়েছে।' : 'Therapist removed.', 'info');
+    } catch {
+      notify(lang === 'bn' ? 'মুছা যায়নি।' : 'Could not delete.', 'error');
+    }
+  };
+
+  const markPayment = async (sess: TelehealthSession, nextPayment: TelehealthPaymentStatus) => {
+    try {
+      await updateDoc(doc(db, 'telehealthSessions', sess.id), {
+        paymentStatus: nextPayment,
+        paymentMethod: nextPayment === 'paid' ? sess.paymentMethod || 'manual_admin' : sess.paymentMethod,
+        status: nextPayment === 'paid' ? 'confirmed' : sess.status,
+        updatedAt: serverTimestamp(),
+      });
+      await loadAll();
+      notify(lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস আপডেট হয়েছে।' : 'Payment status updated.', 'success');
+    } catch {
+      notify(lang === 'bn' ? 'আপডেট করা যায়নি।' : 'Could not update payment.', 'error');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-8 text-center text-xs text-[#5F738D]">
+        {lang === 'bn' ? 'টেলিহেলথ প্যানেল লোড হচ্ছে...' : 'Loading telehealth console...'}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Quick jump to live portal */}
+      <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-[#12366A] flex items-center gap-1.5">
+            <Video className="w-4 h-4 text-[#2563EB]" />
+            {lang === 'bn' ? 'পেশেন্ট ও থেরাপিস্ট ভিডিও পোর্টাল' : 'Patient & Therapist Portal'}
+          </p>
+          <p className="text-xs text-[#334863] mt-0.5">
+            {lang === 'bn'
+              ? 'অভিভাবক ও থেরাপিস্টরা #/telehealth পাতায় লগইন করে বুকিং, পেমেন্ট ও ভিডিও কল করবেন।'
+              : 'Live booking, SSLCommerz checkout, video calls, and approved care plans live at #/telehealth.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-white border border-[#DCE7F2] text-[#12366A] hover:bg-[#F8FBFE] cursor-pointer"
+            title="Refresh"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminDrawerOpen(false);
+              navigateTo('url', '#/telehealth');
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {lang === 'bn' ? 'পোর্টাল খুলুন' : 'Open Portal'}
+          </button>
+        </div>
+      </div>
+
+      {/* Server Secret Status Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="p-3 rounded-xl border border-[#DCE7F2] bg-white flex items-center gap-2.5">
+          {health.agoraCertificateConfigured ? (
+            <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
+          )}
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#12366A] truncate">Agora Token Secret</p>
+            <p className="text-[11px] text-[#5F738D]">
+              {health.agoraCertificateConfigured
+                ? lang === 'bn'
+                  ? 'টোকেন সুরক্ষিত'
+                  : 'Signed tokens active'
+                : lang === 'bn'
+                  ? 'টেস্টিং মোড (App ID)'
+                  : 'Testing mode (App ID)'}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl border border-[#DCE7F2] bg-white flex items-center gap-2.5">
+          {health.sslcommerzConfigured ? (
+            <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
+          )}
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#12366A] truncate">SSLCommerz Backend</p>
+            <p className="text-[11px] text-[#5F738D]">
+              {health.sslcommerzConfigured
+                ? health.sslcommerzIsLive
+                  ? 'Live Ready'
+                  : 'Sandbox Ready'
+                : lang === 'bn'
+                  ? 'Secrets-এ যোগ করুন'
+                  : 'Add keys in Secrets'}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl border border-[#DCE7F2] bg-white flex items-center gap-2.5">
+          {health.aiConfigured ? (
+            <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
+          )}
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#12366A] truncate">AI Clinical Draft</p>
+            <p className="text-[11px] text-[#5F738D]">
+              {health.aiConfigured
+                ? lang === 'bn'
+                  ? 'সক্রিয় ও প্রস্তুত'
+                  : 'Ready (server-side)'
+                : lang === 'bn'
+                  ? 'Secrets যাচাই করুন'
+                  : 'Check Secrets'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Agora & SSLCommerz Configuration Form */}
+      <form
+        onSubmit={handleSaveConfig}
+        className="p-5 rounded-2xl border border-[#DCE7F2] bg-white space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#12366A] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
+            {lang === 'bn' ? 'Agora App ID ও টেলিহেলথ কনফিগারেশন' : 'Agora App ID & Telehealth Config'}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-[#334863] mb-1">
+              Agora App ID (32-char hex — এখানে বসালেই ভিডিও কল চালু হবে)
+            </label>
+            <input
+              type="text"
+              maxLength={32}
+              value={config.agoraAppId}
+              onChange={(e) => setConfig((p) => ({ ...p, agoraAppId: e.target.value.trim() }))}
+              placeholder="e.g. 9f3c2a1b4d5e6f7a8b9c0d1e2f3a4b5c"
+              className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] bg-[#F8FBFE] text-sm text-[#12366A] font-mono"
+            />
+            <p className="text-[11px] text-[#5F738D] mt-1">
+              {lang === 'bn'
+                ? 'প্রোডাকশনে অতিরিক্ত সুরক্ষার জন্য Settings → Secrets-এ AGORA_APP_CERTIFICATE যোগ করুন।'
+                : 'For signed production tokens, set AGORA_APP_CERTIFICATE in Settings → Secrets.'}
+            </p>
+          </div>
+
+          <label className="flex items-center gap-2.5 min-h-[42px] px-3.5 rounded-xl bg-[#F8FBFE] border border-[#DCE7F2] text-sm text-[#12366A] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={config.agoraEnabled}
+              onChange={(e) => setConfig((p) => ({ ...p, agoraEnabled: e.target.checked }))}
+              className="w-4 h-4 accent-[#2563EB]"
+            />
+            {lang === 'bn' ? 'Agora ভিডিও কল চালু' : 'Enable Agora Video'}
+          </label>
+
+          <label className="flex items-center gap-2.5 min-h-[42px] px-3.5 rounded-xl bg-[#F8FBFE] border border-[#DCE7F2] text-sm text-[#12366A] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={config.aiAssistantEnabled}
+              onChange={(e) => setConfig((p) => ({ ...p, aiAssistantEnabled: e.target.checked }))}
+              className="w-4 h-4 accent-[#2563EB]"
+            />
+            <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+            {lang === 'bn' ? 'AI প্রেসক্রিপশন ড্রাফট চালু' : 'Enable AI Research Draft'}
+          </label>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334863] mb-1">
+              <CreditCard className="inline w-3.5 h-3.5 mr-1 text-[#2563EB]" />
+              {lang === 'bn' ? 'SSLCommerz মোড' : 'SSLCommerz Mode'}
+            </label>
+            <select
+              value={config.sslcommerzMode}
+              onChange={(e) =>
+                setConfig((p) => ({ ...p, sslcommerzMode: e.target.value as 'sandbox' | 'live' }))
+              }
+              className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-sm text-[#12366A]"
+            >
+              <option value="sandbox">Sandbox (Testing)</option>
+              <option value="live">Live (Production)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334863] mb-1">
+              {lang === 'bn' ? 'ডিফল্ট সেশন সময় (মিনিট)' : 'Default Duration (min)'}
+            </label>
+            <input
+              type="number"
+              min={15}
+              max={120}
+              value={config.defaultDurationMin}
+              onChange={(e) =>
+                setConfig((p) => ({ ...p, defaultDurationMin: Number(e.target.value) || 40 }))
+              }
+              className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-sm text-[#12366A] tabular-nums"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingConfig}
+          className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium disabled:opacity-60 cursor-pointer"
+        >
+          <Save className="w-4 h-4" />
+          {savingConfig
+            ? lang === 'bn'
+              ? 'সংরক্ষণ হচ্ছে...'
+              : 'Saving...'
+            : lang === 'bn'
+              ? 'Agora ও সেটিংস সেভ করুন'
+              : 'Save Agora & Settings'}
+        </button>
+      </form>
+
+      {/* Therapist Directory & RBAC UID Assignment */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#12366A] flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#2563EB]" />
+            {lang === 'bn'
+              ? `থেরাপিস্ট তালিকা ও RBAC অ্যাক্সেস (${therapists.length})`
+              : `Therapists & RBAC (${therapists.length})`}
+          </h3>
+          <button
+            type="button"
+            onClick={() => setEditingTherapist(createEmptyTherapist(therapists.length))}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {lang === 'bn' ? 'নতুন থেরাপিস্ট' : 'Add Therapist'}
+          </button>
+        </div>
+
+        {editingTherapist && (
+          <form
+            onSubmit={handleSaveTherapist}
+            className="p-4 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                placeholder="নাম (বাংলা)"
+                value={editingTherapist.nameBn}
+                onChange={(e) => setEditingTherapist({ ...editingTherapist, nameBn: e.target.value })}
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Name (English)"
+                value={editingTherapist.nameEn}
+                onChange={(e) => setEditingTherapist({ ...editingTherapist, nameEn: e.target.value })}
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <input
+                type="text"
+                placeholder="স্পেশালিটি (বাংলা)"
+                value={editingTherapist.specialtyBn}
+                onChange={(e) =>
+                  setEditingTherapist({ ...editingTherapist, specialtyBn: e.target.value })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <input
+                type="text"
+                placeholder="Specialty (English)"
+                value={editingTherapist.specialtyEn}
+                onChange={(e) =>
+                  setEditingTherapist({ ...editingTherapist, specialtyEn: e.target.value })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <input
+                type="text"
+                placeholder="Firebase UID (RBAC লকের জন্য)"
+                value={editingTherapist.therapistUid}
+                onChange={(e) =>
+                  setEditingTherapist({ ...editingTherapist, therapistUid: e.target.value })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A] font-mono"
+              />
+              <input
+                type="email"
+                placeholder="Therapist Email"
+                value={editingTherapist.email}
+                onChange={(e) => setEditingTherapist({ ...editingTherapist, email: e.target.value })}
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <input
+                type="number"
+                min={0}
+                placeholder="Fee (BDT)"
+                value={editingTherapist.feeBdt}
+                onChange={(e) =>
+                  setEditingTherapist({ ...editingTherapist, feeBdt: Number(e.target.value) || 0 })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A] tabular-nums"
+              />
+              <input
+                type="number"
+                min={15}
+                max={120}
+                placeholder="Duration (min)"
+                value={editingTherapist.durationMin}
+                onChange={(e) =>
+                  setEditingTherapist({
+                    ...editingTherapist,
+                    durationMin: Number(e.target.value) || 40,
+                  })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A] tabular-nums"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#12366A]">
+                <input
+                  type="checkbox"
+                  checked={editingTherapist.active}
+                  onChange={(e) =>
+                    setEditingTherapist({ ...editingTherapist, active: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#2563EB]"
+                />
+                {lang === 'bn' ? 'পোর্টালে দৃশ্যমান (Active)' : 'Active in portal'}
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingTherapist(null)}
+                  className="px-3.5 py-2 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#334863] cursor-pointer"
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTherapist}
+                  className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
+                >
+                  {lang === 'bn' ? 'সেভ করুন' : 'Save'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="space-y-2">
+          {therapists.length === 0 ? (
+            <div className="p-6 text-center rounded-2xl border border-dashed border-[#DCE7F2] text-xs text-[#5F738D]">
+              {lang === 'bn'
+                ? 'কোনো থেরাপিস্ট যোগ করা হয়নি। “নতুন থেরাপিস্ট” বাটনে ক্লিক করে যোগ করুন।'
+                : 'No therapists added yet.'}
+            </div>
+          ) : (
+            therapists.map((t) => (
+              <div
+                key={t.id}
+                className="p-3.5 rounded-2xl border border-[#DCE7F2] bg-white flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#12366A] truncate">
+                    {lang === 'bn' ? t.nameBn : t.nameEn}{' '}
+                    <span className="text-xs font-normal text-[#5F738D] tabular-nums">
+                      · ৳{t.feeBdt} ({t.durationMin}m)
+                    </span>
+                  </p>
+                  <p className="text-xs text-[#5F738D] truncate">
+                    {lang === 'bn' ? t.specialtyBn : t.specialtyEn}
+                    {t.therapistUid ? ` · UID: ${t.therapistUid.slice(0, 8)}…` : ' · No UID linked'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTherapist(t)}
+                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteTherapist(t.id)}
+                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#DC2626] hover:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Sessions & Payment Oversight */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold text-[#12366A] flex items-center gap-2">
+          <CalendarCheck className="w-4 h-4 text-[#2563EB]" />
+          {lang === 'bn'
+            ? `ভিডিও সেশন ও পেমেন্ট তালিকা (${sessions.length})`
+            : `Video Sessions & Payments (${sessions.length})`}
+        </h3>
+        {sessions.length === 0 ? (
+          <div className="p-6 text-center rounded-2xl border border-dashed border-[#DCE7F2] text-xs text-[#5F738D]">
+            {lang === 'bn' ? 'এখনো কোনো ভিডিও সেশন বুক হয়নি।' : 'No video sessions booked yet.'}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {sessions.map((s) => (
+              <div
+                key={s.id}
+                className="p-4 rounded-2xl border border-[#DCE7F2] bg-white space-y-2.5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-[#12366A]">
+                      {s.childName} ({s.childAge}) → {lang === 'bn' ? s.therapistNameBn : s.therapistNameEn}
+                    </p>
+                    <p className="text-xs text-[#5F738D] tabular-nums">
+                      {s.patientName} · {s.phone} · {s.scheduledAt} · ৳{s.feeBdt}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        s.paymentStatus === 'paid'
+                          ? 'bg-[#F0FDF4] text-[#15803D]'
+                          : 'bg-[#FFF7ED] text-[#C2410C]'
+                      }`}
+                    >
+                      {s.paymentStatus}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
+                      {s.status}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EEF5FB]">
+                  {s.paymentStatus !== 'paid' && (
+                    <button
+                      type="button"
+                      onClick={() => void markPayment(s, 'paid')}
+                      className="px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-xs font-medium hover:bg-[#166534] cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'পেমেন্ট নিশ্চিত করুন (Paid)' : 'Mark Paid'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveCallSession(s)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'রুমে যুক্ত হন' : 'Join Room'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {activeCallSession && (
+        <VideoRoomModal
+          session={activeCallSession}
+          role="admin"
+          aiEnabled={config.aiAssistantEnabled}
+          onClose={() => setActiveCallSession(null)}
+        />
+      )}
+    </div>
+  );
+}
