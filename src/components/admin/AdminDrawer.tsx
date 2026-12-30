@@ -76,7 +76,9 @@ export function AdminDrawer({
     user,
     isAdmin,
     isBootstrapOwner,
+    lastAuthError,
     signIn,
+    signInWithGoogleRedirect,
     signOut,
     sections,
     usingFallbackData,
@@ -311,13 +313,32 @@ export function AdminDrawer({
                 ? 'সেকশন যোগ/ডিলিট করতে এবং অ্যাপয়েন্টমেন্ট দেখতে অনুমোদিত গুগল অ্যাকাউন্ট দিয়ে লগইন করুন।'
                 : 'Sign in with an authorized Google account to edit sections and view private booking requests.'}
             </p>
-            <button
-              type="button"
-              onClick={() => void signIn()}
-              className="px-6 py-3 min-h-[48px] rounded-xl bg-[#2563EB] text-white text-sm font-medium hover:bg-[#1D4ED8] cursor-pointer"
-            >
-              {lang === 'bn' ? 'গুগল দিয়ে সাইন-ইন করুন' : 'Sign in with Google'}
-            </button>
+            <div className="flex flex-col items-center gap-3 w-full max-w-sm">
+              <button
+                type="button"
+                onClick={() => void signIn()}
+                className="w-full px-6 py-3 min-h-[48px] rounded-xl bg-[#2563EB] text-white text-sm font-medium hover:bg-[#1D4ED8] cursor-pointer"
+              >
+                {lang === 'bn' ? 'গুগল দিয়ে সাইন-ইন করুন' : 'Sign in with Google'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogleRedirect()}
+                className="w-full px-5 py-2.5 min-h-[42px] rounded-xl border border-[#DCE7F2] bg-[#F8FBFE] text-[#12366A] text-xs font-medium hover:bg-[#EEF5FB] cursor-pointer"
+              >
+                {lang === 'bn'
+                  ? 'পপ-আপ ব্লক হলে Redirect দিয়ে লগইন করুন'
+                  : 'Use Redirect Login (Mobile / Tablet)'}
+              </button>
+              {lastAuthError && (
+                <div className="w-full p-3.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-left text-xs text-[#991B1B] space-y-1 leading-relaxed">
+                  <p className="font-bold">
+                    {lang === 'bn' ? 'সাইন-ইন সমস্যা:' : 'Sign-In Issue:'} {lastAuthError.code}
+                  </p>
+                  <p>{lastAuthError.message}</p>
+                </div>
+              )}
+            </div>
           </div>
         ) : !isAdmin ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">

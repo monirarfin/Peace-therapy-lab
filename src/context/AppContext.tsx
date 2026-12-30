@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
@@ -23,9 +22,13 @@ import {
 import {
   auth,
   db,
+  formatAuthError,
+  getRedirectResult,
   googleProvider,
   handleFirestoreError,
   OperationType,
+  signInWithPopup,
+  signInWithRedirect,
 } from '../lib/firebase';
 import {
   DEFAULT_NAV_MENUS,
@@ -98,6 +101,7 @@ import {
   type TrackingHealthStatus,
   type TrackingUserMatchInput,
   type UploadedFontMeta,
+  type UserProfile,
 } from '../types';
 
 export type AdminTab =
@@ -124,9 +128,14 @@ interface AppContextValue {
   toggleLang: () => void;
   authReady: boolean;
   user: User | null;
+  userProfile: UserProfile | null;
+  refreshUserProfile: (uidOverride?: string) => Promise<UserProfile | null>;
   isAdmin: boolean;
   isBootstrapOwner: boolean;
-  signIn: () => Promise<void>;
+  lastAuthError: { code: string; message: string } | null;
+  clearLastAuthError: () => void;
+  signIn: () => Promise<boolean>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOut: () => Promise<void>;
   sections: SiteSection[];
   sectionsLoading: boolean;
@@ -285,7 +294,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [lastAuthError, setLastAuthError] = useState<{ code: string; message: string } | null>(null);
   const [sections, setSections] = useState<SiteSection[]>(DEFAULT_SECTIONS);
   const [sectionsLoading, setSectionsLoading] = useState(true);
   const [usingFallbackData, setUsingFallbackData] = useState(true);
@@ -516,15 +527,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [activePageSlug, activeTelehealth, activeAuthRoute, goHome, scrollToSectionId],
   );
 
+  const clearLastAuthError = useCallback(() => setLastAuthError(null), []);
+
+  const refreshUserProfile = useCallback(async (uidOverride?: string): Promise<UserProfile | null> => {
+    const targetUid = uidOverride || auth.currentUser?.uid;
+    if (!targetUid) {
+      setUserProfile(null);
+      return null;
+    }
+    try {
+      const snap = await getDoc(doc(db, 'userProfiles', targetUid));
+      if (snap.exists()) {
+        const profile = snap.data() as UserProfile;
+        setUserProfile(profile);
+        return profile;
+      }
+      setUserProfile(null);
+      return null;
+    } catch {
+      setUserProfile(null);
+      return null;
+    }
+  }, []);
+
+  // Complete any pending Google redirect login (mobile / tablet fallback)
+  useEffect(() => {
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          setLastAuthError(null);
+          notify(
+            lang === 'bn' ? 'সফলভাবে সাইন-ইন সম্পন্ন হয়েছে।' : 'Signed in successfully.',
+            'success',
+          );
+        }
+      })
+      .catch((err) => {
+        const formatted = formatAuthError(err, lang);
+        if (formatted.code !== 'auth/popup-closed-by-user') {
+          setLastAuthError(formatted);
+          notify(formatted.message, 'error');
+        }
+      });
+  }, []);
+
   // Auth listener & admin verification
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
         setIsAdmin(false);
+        setUserProfile(null);
         setAuthReady(true);
         return;
       }
+      setLastAuthError(null);
+      void refreshUserProfile(nextUser.uid);
       if (
         nextUser.emailVerified &&
         nextUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
@@ -548,7 +606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return unsubscribe;
-  }, []);
+  }, [refreshUserProfile]);
 
   // Load public settings once on mount
   useEffect(() => {
@@ -1056,7 +1114,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [authReady, isAdmin]);
 
-  const signIn = useCallback(async () => {
+  const signInWithGoogleRedirect = useCallback(async () => {
+    setLastAuthError(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (error) {
+      const formatted = formatAuthError(error, lang);
+      setLastAuthError(formatted);
+      notify(formatted.message, 'error');
+    }
+  }, [lang, notify]);
+
+  const signIn = useCallback(async (): Promise<boolean> => {
+    setLastAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
       notify(
@@ -1065,16 +1135,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : 'Signed in successfully.',
         'success',
       );
+      return true;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes('popup-closed-by-user')) {
-        notify(
-          lang === 'bn'
-            ? 'সাইন-ইন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।'
-            : 'Could not complete sign-in. Please try again.',
-          'error',
-        );
+      const formatted = formatAuthError(error, lang);
+      if (formatted.code === 'auth/popup-blocked' || formatted.code === 'auth/operation-not-supported-in-this-environment') {
+        setLastAuthError(formatted);
+        notify(formatted.message, 'info');
+        try {
+          await signInWithRedirect(auth, googleProvider);
+        } catch (redirectErr) {
+          const rf = formatAuthError(redirectErr, lang);
+          setLastAuthError(rf);
+          notify(rf.message, 'error');
+        }
+        return false;
       }
+      if (formatted.code !== 'auth/popup-closed-by-user') {
+        setLastAuthError(formatted);
+        notify(formatted.message, 'error');
+      }
+      return false;
     }
   }, [lang, notify]);
 
@@ -2323,9 +2403,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toggleLang,
     authReady,
     user,
+    userProfile,
+    refreshUserProfile,
     isAdmin,
     isBootstrapOwner,
+    lastAuthError,
+    clearLastAuthError,
     signIn,
+    signInWithGoogleRedirect,
     signOut,
     sections,
     sectionsLoading,

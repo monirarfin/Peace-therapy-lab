@@ -483,10 +483,32 @@ export interface TelehealthHealthStatus {
   checked: boolean;
 }
 
+export type UserRoleType = 'patient' | 'therapist' | 'doctor';
+export type ApprovalStatus = 'approved' | 'pending' | 'declined';
+
+export interface UserProfile {
+  uid: string;
+  role: UserRoleType;
+  fullName: string;
+  phone: string;
+  email: string;
+  childName?: string;
+  childAge?: string;
+  specialty?: string;
+  regNo?: string;
+  approvalStatus: ApprovalStatus;
+  linkedTherapistId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface TherapistProfile {
   id: string;
   therapistUid: string;
   email: string;
+  phone?: string;
+  clinicianType?: 'therapist' | 'doctor';
+  regNo?: string;
   nameBn: string;
   nameEn: string;
   specialtyBn: string;
@@ -528,6 +550,7 @@ export interface TelehealthSession {
   therapistId: string;
   therapistUid: string;
   therapistEmail?: string;
+  therapistPhone?: string;
   therapistNameBn: string;
   therapistNameEn: string;
   scheduledAt: string;

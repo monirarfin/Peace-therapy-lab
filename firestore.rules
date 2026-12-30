@@ -28,6 +28,17 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isVerifiedPhone() {
+      return isSignedIn()
+        && ('phone_number' in request.auth.token)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number != '';
+    }
+
+    function isVerifiedUser() {
+      return isVerifiedEmail() || isVerifiedPhone();
+    }
+
     function isBootstrapAdmin() {
       return isVerifiedEmail()
         && request.auth.token.email == 'mdmonirahamedarfin@gmail.com';
@@ -50,6 +61,13 @@ service cloud.firestore {
           && data.email != ''
           && data.email.lower() == request.auth.token.email.lower()
         )
+        || (
+          isVerifiedPhone()
+          && ('phone' in data)
+          && data.phone is string
+          && data.phone != ''
+          && data.phone == request.auth.token.phone_number
+        )
       );
     }
 
@@ -62,6 +80,13 @@ service cloud.firestore {
           && data.therapistEmail is string
           && data.therapistEmail != ''
           && data.therapistEmail.lower() == request.auth.token.email.lower()
+        )
+        || (
+          isVerifiedPhone()
+          && ('therapistPhone' in data)
+          && data.therapistPhone is string
+          && data.therapistPhone != ''
+          && data.therapistPhone == request.auth.token.phone_number
         )
       );
     }
@@ -76,13 +101,36 @@ service cloud.firestore {
 
     function isValidTherapistBinding(data) {
       return data.keys().hasAll(['therapistId', 'email', 'therapistUid', 'active', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['therapistId', 'email', 'therapistUid', 'active', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['therapistId', 'email', 'phone', 'therapistUid', 'active', 'updatedAt', 'updatedBy'])
         && data.therapistId is string && isValidId(data.therapistId)
         && data.email is string && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 25))
         && data.therapistUid is string && data.therapistUid.size() <= 128
         && data.active is bool
         && data.updatedAt is timestamp
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'role', 'fullName', 'phone', 'email',
+          'childName', 'childAge', 'specialty', 'regNo',
+          'approvalStatus', 'linkedTherapistId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.role is string && data.role in ['patient', 'therapist', 'doctor']
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() <= 25
+        && data.email is string && data.email.size() <= 160
+        && (!('childName' in data) || (data.childName is string && data.childName.size() <= 100))
+        && (!('childAge' in data) || (data.childAge is string && data.childAge.size() <= 40))
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 120))
+        && (!('regNo' in data) || (data.regNo is string && data.regNo.size() <= 80))
+        && data.approvalStatus is string && data.approvalStatus in ['approved', 'pending', 'declined']
+        && (!('linkedTherapistId' in data) || (data.linkedTherapistId is string && data.linkedTherapistId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // ---------- Entity Validation Blueprints ----------
@@ -463,7 +511,8 @@ service cloud.firestore {
           'active', 'order', 'createdAt', 'updatedAt', 'updatedBy'
         ])
         && data.keys().hasOnly([
-          'therapistUid', 'email', 'nameBn', 'nameEn',
+          'therapistUid', 'email', 'phone', 'clinicianType', 'regNo',
+          'nameBn', 'nameEn',
           'specialtyBn', 'specialtyEn', 'credentialsBn', 'credentialsEn',
           'bioBn', 'bioEn', 'photoUrl', 'feeBdt', 'durationMin',
           'experienceYears', 'availabilityBn', 'availabilityEn',
@@ -471,6 +520,9 @@ service cloud.firestore {
         ])
         && data.therapistUid is string && data.therapistUid.size() <= 128
         && data.email is string && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 25))
+        && (!('clinicianType' in data) || (data.clinicianType is string && data.clinicianType in ['therapist', 'doctor']))
+        && (!('regNo' in data) || (data.regNo is string && data.regNo.size() <= 80))
         && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 100
         && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100
         && data.specialtyBn is string && data.specialtyBn.size() >= 1 && data.specialtyBn.size() <= 120
@@ -508,7 +560,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'patientUid', 'patientEmail', 'patientName', 'childName', 'childAge',
-          'phone', 'concernNotes', 'therapistId', 'therapistUid', 'therapistEmail',
+          'phone', 'concernNotes', 'therapistId', 'therapistUid', 'therapistEmail', 'therapistPhone',
           'therapistNameBn', 'therapistNameEn', 'scheduledAt', 'slotId',
           'durationMin', 'feeBdt', 'currency', 'channelName',
           'paymentStatus', 'paymentMethod', 'tranId', 'valId',
@@ -526,6 +578,7 @@ service cloud.firestore {
         && data.therapistId is string && isValidId(data.therapistId)
         && data.therapistUid is string && data.therapistUid.size() <= 128
         && (!('therapistEmail' in data) || (data.therapistEmail is string && data.therapistEmail.size() <= 160))
+        && (!('therapistPhone' in data) || (data.therapistPhone is string && data.therapistPhone.size() <= 25))
         && data.therapistNameBn is string && data.therapistNameBn.size() >= 1 && data.therapistNameBn.size() <= 100
         && data.therapistNameEn is string && data.therapistNameEn.size() >= 1 && data.therapistNameEn.size() <= 100
         && data.scheduledAt is string && data.scheduledAt.size() >= 4 && data.scheduledAt.size() <= 40
@@ -989,7 +1042,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            isVerifiedEmail()
+            isVerifiedUser()
             && existing().active == true
             && isLinkedTherapistDoc(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1029,7 +1082,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            isVerifiedEmail()
+            isVerifiedUser()
             && existing().active == true
             && isLinkedTherapistDoc(existing())
             && existing().therapistUid == ''
@@ -1054,7 +1107,7 @@ service cloud.firestore {
         || isAssignedTherapist(resource.data)
         || (isSignedIn() && resource.data.bookedByUid == request.auth.uid);
 
-      allow create: if isVerifiedEmail()
+      allow create: if isVerifiedUser()
         && isValidId(slotId)
         && isValidTherapistSlot(incoming())
         && incoming().status in ['open', 'blocked']
@@ -1067,7 +1120,7 @@ service cloud.firestore {
           || isActiveLinkedTherapist(incoming().therapistId)
         );
 
-      allow update: if isVerifiedEmail()
+      allow update: if isVerifiedUser()
         && isValidId(slotId)
         && isValidTherapistSlot(incoming())
         && incoming().createdAt == existing().createdAt
@@ -1099,7 +1152,7 @@ service cloud.firestore {
     match /homeExercises/{exerciseId} {
       allow get, list: if isSignedIn();
 
-      allow create: if isVerifiedEmail()
+      allow create: if isVerifiedUser()
         && isValidId(exerciseId)
         && isValidHomeExercise(incoming())
         && incoming().createdByUid == request.auth.uid
@@ -1110,7 +1163,7 @@ service cloud.firestore {
           || isActiveLinkedTherapist(incoming().therapistId)
         );
 
-      allow update: if isVerifiedEmail()
+      allow update: if isVerifiedUser()
         && isValidId(exerciseId)
         && isValidHomeExercise(incoming())
         && incoming().createdAt == existing().createdAt
@@ -1126,7 +1179,7 @@ service cloud.firestore {
       allow delete: if isValidId(exerciseId) && (
         isAdmin()
         || (
-          isVerifiedEmail()
+          isVerifiedUser()
           && existing().createdByUid == request.auth.uid
           && isActiveLinkedTherapist(existing().therapistId)
         )
@@ -1146,7 +1199,7 @@ service cloud.firestore {
         || isAssignedTherapist(resource.data)
       );
 
-      allow create: if isVerifiedEmail()
+      allow create: if isVerifiedUser()
         && isValidId(sessionId)
         && isValidTelehealthSession(incoming())
         && incoming().patientUid == request.auth.uid
@@ -1162,6 +1215,14 @@ service cloud.firestore {
         && (
           !('therapistEmail' in incoming())
           || incoming().therapistEmail.lower() == get(/databases/$(database)/documents/therapists/$(incoming().therapistId)).data.email.lower()
+        )
+        && (
+          !('therapistPhone' in incoming())
+          || incoming().therapistPhone == ''
+          || (
+            'phone' in get(/databases/$(database)/documents/therapists/$(incoming().therapistId)).data
+            && incoming().therapistPhone == get(/databases/$(database)/documents/therapists/$(incoming().therapistId)).data.phone
+          )
         );
 
       allow update: if isSignedIn()
@@ -1185,7 +1246,7 @@ service cloud.firestore {
             )
           )
           || (
-            isVerifiedEmail()
+            isVerifiedUser()
             && existing().patientUid == request.auth.uid
             && (
               (
@@ -1234,7 +1295,7 @@ service cloud.firestore {
           )
         );
 
-        allow create, update: if isVerifiedEmail()
+        allow create, update: if isVerifiedUser()
           && isValidId(sessionId)
           && noteId in ['draft', 'approved_prescription', 'soap_note']
           && isValidSessionClinicalNote(incoming())
@@ -1264,7 +1325,7 @@ service cloud.firestore {
           )
         );
 
-        allow create: if isVerifiedEmail()
+        allow create: if isVerifiedUser()
           && isValidId(sessionId)
           && isValidId(msgId)
           && isValidSessionMessage(incoming())
@@ -1301,7 +1362,7 @@ service cloud.firestore {
           )
         );
 
-        allow create, update: if isVerifiedEmail()
+        allow create, update: if isVerifiedUser()
           && isValidId(sessionId)
           && isValidId(assignmentId)
           && isValidAssignedExercise(incoming())
@@ -1318,7 +1379,7 @@ service cloud.firestore {
         allow delete: if isValidId(sessionId) && isValidId(assignmentId) && (
           isAdmin()
           || (
-            isVerifiedEmail()
+            isVerifiedUser()
             && exists(/databases/$(database)/documents/telehealthSessions/$(sessionId))
             && isAssignedTherapist(get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data)
             && isActiveLinkedTherapist(get(/databases/$(database)/documents/telehealthSessions/$(sessionId)).data.therapistId)
@@ -1335,7 +1396,7 @@ service cloud.firestore {
       );
       allow list: if isAdmin();
 
-      allow create, update: if isVerifiedEmail()
+      allow create, update: if isVerifiedUser()
         && isValidId(profileId)
         && profileId == request.auth.uid
         && isValidChildProfile(incoming())
@@ -1343,6 +1404,44 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(profileId) && (profileId == request.auth.uid || isAdmin());
+    }
+
+    // ---------- /userProfiles (OTP/Google Registration with Admin Approval Gate) ----------
+    match /userProfiles/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().role == 'patient' && incoming().approvalStatus == 'approved')
+          || (incoming().role in ['therapist', 'doctor'] && incoming().approvalStatus == 'pending')
+        );
+
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && uid == request.auth.uid
+            && incoming().approvalStatus == existing().approvalStatus
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'childName', 'childAge', 'specialty', 'regNo', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
     }
   }
 }

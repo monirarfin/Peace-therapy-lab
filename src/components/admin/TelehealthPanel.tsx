@@ -21,6 +21,10 @@ import {
   BookOpen,
   Wallet,
   Upload,
+  Lock,
+  Stethoscope,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import {
   collection,
@@ -32,8 +36,9 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { db, normalizeBdPhone } from '../../lib/firebase';
 import { useApp } from '../../context/AppContext';
 import {
   DEFAULT_TELEHEALTH_CONFIG,
@@ -44,7 +49,6 @@ import {
   isValidAgoraAppId,
 } from '../../lib/telehealth';
 import { printPaymentReceiptPdf } from '../../lib/telehealthPrint';
-import { VideoRoomModal } from '../telehealth/VideoRoomModal';
 import { SessionMessagesModal } from '../telehealth/SessionMessagesModal';
 import { SlotManagerPanel } from '../telehealth/SlotManagerPanel';
 import { ExerciseLibraryPanel } from '../telehealth/ExerciseLibraryPanel';
@@ -56,6 +60,7 @@ import type {
   TelehealthPaymentStatus,
   TelehealthSession,
   TherapistProfile,
+  UserProfile,
 } from '../../types';
 
 export function TelehealthPanel() {
@@ -65,12 +70,12 @@ export function TelehealthPanel() {
   const [health, setHealth] = useState<TelehealthHealthStatus>(DEFAULT_TELEHEALTH_HEALTH);
   const [therapists, setTherapists] = useState<TherapistProfile[]>([]);
   const [sessions, setSessions] = useState<TelehealthSession[]>([]);
+  const [pendingClinicians, setPendingClinicians] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [editingTherapist, setEditingTherapist] = useState<TherapistProfile | null>(null);
   const [savingTherapist, setSavingTherapist] = useState(false);
-  const [activeCallSession, setActiveCallSession] = useState<TelehealthSession | null>(null);
   const [chatSession, setChatSession] = useState<TelehealthSession | null>(null);
   const [soapSession, setSoapSession] = useState<TelehealthSession | null>(null);
   const [slotTherapistId, setSlotTherapistId] = useState<string>('');
@@ -79,10 +84,13 @@ export function TelehealthPanel() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [healthRes, tSnap, sSnap] = await Promise.all([
+      const [healthRes, tSnap, sSnap, pSnap] = await Promise.all([
         fetch('/api/telehealth/health').then((r) => r.json()).catch(() => null),
         getDocs(query(collection(db, 'therapists'), orderBy('order', 'asc'))),
         getDocs(query(collection(db, 'telehealthSessions'), orderBy('createdAt', 'desc'))),
+        getDocs(
+          query(collection(db, 'userProfiles'), where('approvalStatus', '==', 'pending')),
+        ).catch(() => null),
       ]);
       if (healthRes) {
         setHealth({
@@ -99,6 +107,13 @@ export function TelehealthPanel() {
       setSessions(
         sSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TelehealthSession, 'id'>) })),
       );
+      if (pSnap) {
+        setPendingClinicians(
+          pSnap.docs
+            .map((d) => d.data() as UserProfile)
+            .filter((p) => p.role === 'therapist' || p.role === 'doctor'),
+        );
+      }
 
       // Config doc
       const { getDoc } = await import('firebase/firestore');
@@ -168,13 +183,38 @@ export function TelehealthPanel() {
     try {
       const id = editingTherapist.id;
       const existing = therapists.find((t) => t.id === id);
+      const cleanEmail = editingTherapist.email.trim().toLowerCase();
+      const rawPhone = (editingTherapist.phone || '').trim();
+      const cleanPhone = rawPhone ? normalizeBdPhone(rawPhone) || rawPhone : '';
+      const clinicianType = editingTherapist.clinicianType === 'doctor' ? 'doctor' : 'therapist';
+      if (!cleanEmail && !cleanPhone) {
+        notify(
+          lang === 'bn'
+            ? 'অটো-লিংকের জন্য অন্তত মোবাইল নম্বর বা Gmail দিন।'
+            : 'Provide at least a phone number or Gmail for auto-linking.',
+          'error',
+        );
+        setSavingTherapist(false);
+        return;
+      }
       await setDoc(doc(db, 'therapists', id), {
         therapistUid: editingTherapist.therapistUid.trim(),
-        email: editingTherapist.email.trim().toLowerCase(),
+        email: cleanEmail,
+        phone: cleanPhone,
+        clinicianType,
+        regNo: (editingTherapist.regNo || '').trim().slice(0, 80),
         nameBn: editingTherapist.nameBn.trim().slice(0, 100),
         nameEn: editingTherapist.nameEn.trim().slice(0, 100),
-        specialtyBn: (editingTherapist.specialtyBn || 'স্পিচ থেরাপিস্ট').trim().slice(0, 120),
-        specialtyEn: (editingTherapist.specialtyEn || 'Speech Therapist').trim().slice(0, 120),
+        specialtyBn: (
+          editingTherapist.specialtyBn || (clinicianType === 'doctor' ? 'শিশু বিশেষজ্ঞ' : 'স্পিচ থেরাপিস্ট')
+        )
+          .trim()
+          .slice(0, 120),
+        specialtyEn: (
+          editingTherapist.specialtyEn || (clinicianType === 'doctor' ? 'Pediatric Specialist' : 'Speech Therapist')
+        )
+          .trim()
+          .slice(0, 120),
         credentialsBn: editingTherapist.credentialsBn.trim().slice(0, 160),
         credentialsEn: editingTherapist.credentialsEn.trim().slice(0, 160),
         bioBn: editingTherapist.bioBn.trim().slice(0, 800),
@@ -193,19 +233,94 @@ export function TelehealthPanel() {
       });
       await setDoc(doc(db, 'therapistBindings', id), {
         therapistId: id,
-        email: editingTherapist.email.trim().toLowerCase(),
+        email: cleanEmail,
+        phone: cleanPhone,
         therapistUid: editingTherapist.therapistUid.trim(),
         active: Boolean(editingTherapist.active),
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       }).catch(() => undefined);
       setEditingTherapist(null);
-      notify(lang === 'bn' ? 'থেরাপিস্ট প্রোফাইল সেভ হয়েছে।' : 'Therapist profile saved.', 'success');
+      notify(lang === 'bn' ? 'ডাক্তার/থেরাপিস্ট প্রোফাইল সেভ হয়েছে।' : 'Clinician profile saved.', 'success');
       await loadAll();
     } catch {
-      notify(lang === 'bn' ? 'থেরাপিস্ট সেভ করা যায়নি।' : 'Could not save therapist.', 'error');
+      notify(lang === 'bn' ? 'প্রোফাইল সেভ করা যায়নি।' : 'Could not save profile.', 'error');
     } finally {
       setSavingTherapist(false);
+    }
+  };
+
+  const handleApproveClinician = async (profile: UserProfile) => {
+    if (!user) return;
+    try {
+      const existingByUid = therapists.find((t) => t.therapistUid === profile.uid);
+      const therapistId = existingByUid?.id || `clin-${profile.uid.slice(0, 12)}`;
+      const isDoc = profile.role === 'doctor';
+      const cleanPhone = profile.phone ? normalizeBdPhone(profile.phone) || profile.phone : '';
+      const cleanEmail = (profile.email || '').trim().toLowerCase();
+
+      await setDoc(doc(db, 'therapists', therapistId), {
+        therapistUid: profile.uid,
+        email: cleanEmail,
+        phone: cleanPhone,
+        clinicianType: isDoc ? 'doctor' : 'therapist',
+        regNo: (profile.regNo || '').trim().slice(0, 80),
+        nameBn: profile.fullName.slice(0, 100),
+        nameEn: profile.fullName.slice(0, 100),
+        specialtyBn: (profile.specialty || (isDoc ? 'শিশু বিশেষজ্ঞ' : 'স্পিচ থেরাপিস্ট')).slice(0, 120),
+        specialtyEn: (profile.specialty || (isDoc ? 'Pediatric Doctor' : 'Speech Therapist')).slice(0, 120),
+        credentialsBn: profile.regNo ? `Reg: ${profile.regNo}` : '',
+        credentialsEn: profile.regNo ? `Reg: ${profile.regNo}` : '',
+        bioBn: '',
+        bioEn: '',
+        photoUrl: existingByUid?.photoUrl || '',
+        feeBdt: existingByUid?.feeBdt ?? 1500,
+        durationMin: existingByUid?.durationMin ?? config.defaultDurationMin ?? 40,
+        experienceYears: existingByUid?.experienceYears ?? 1,
+        availabilityBn: existingByUid?.availabilityBn || 'শনি–বৃহস্পতি, বিকাল ৪টা–রাত ৯টা',
+        availabilityEn: existingByUid?.availabilityEn || 'Sat–Thu, 4:00 PM–9:00 PM',
+        active: true,
+        order: existingByUid?.order ?? therapists.length,
+        createdAt: existingByUid?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+      await setDoc(doc(db, 'therapistBindings', therapistId), {
+        therapistId,
+        email: cleanEmail,
+        phone: cleanPhone,
+        therapistUid: profile.uid,
+        active: true,
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      }).catch(() => undefined);
+      await updateDoc(doc(db, 'userProfiles', profile.uid), {
+        approvalStatus: 'approved',
+        linkedTherapistId: therapistId,
+        updatedAt: serverTimestamp(),
+      });
+      notify(
+        lang === 'bn'
+          ? `${profile.fullName} অনুমোদিত ও পোর্টালে যুক্ত হয়েছে!`
+          : `${profile.fullName} approved and activated!`,
+        'success',
+      );
+      await loadAll();
+    } catch {
+      notify(lang === 'bn' ? 'অনুমোদন করা যায়নি।' : 'Could not approve request.', 'error');
+    }
+  };
+
+  const handleDeclineClinician = async (profile: UserProfile) => {
+    try {
+      await updateDoc(doc(db, 'userProfiles', profile.uid), {
+        approvalStatus: 'declined',
+        updatedAt: serverTimestamp(),
+      });
+      notify(lang === 'bn' ? 'আবেদন প্রত্যাখ্যান করা হয়েছে।' : 'Request declined.', 'info');
+      await loadAll();
+    } catch {
+      notify(lang === 'bn' ? 'আপডেট ব্যর্থ হয়েছে।' : 'Could not update request.', 'error');
     }
   };
 
@@ -467,14 +582,71 @@ export function TelehealthPanel() {
         </button>
       </form>
 
-      {/* Therapist Directory & RBAC UID Assignment */}
+      {/* Pending Doctor / Therapist Registration Requests */}
+      {pendingClinicians.length > 0 && (
+        <div className="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] space-y-3">
+          <h3 className="text-sm font-bold text-[#92400E] flex items-center gap-2">
+            <Clock className="w-4 h-4 shrink-0" />
+            {lang === 'bn'
+              ? `অনুমোদনের অপেক্ষায় ডাক্তার ও থেরাপিস্ট (${pendingClinicians.length})`
+              : `Pending Doctor & Therapist Approvals (${pendingClinicians.length})`}
+          </h3>
+          <div className="space-y-2">
+            {pendingClinicians.map((req) => (
+              <div
+                key={req.uid}
+                className="p-3.5 rounded-xl bg-white border border-[#FDE68A] flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#12366A] flex items-center gap-1.5">
+                    {req.role === 'doctor' ? (
+                      <Stethoscope className="w-3.5 h-3.5 text-[#2563EB]" />
+                    ) : (
+                      <Users className="w-3.5 h-3.5 text-[#15803D]" />
+                    )}
+                    {req.fullName}{' '}
+                    <span className="text-[11px] font-medium text-[#5F738D]">
+                      ({req.role === 'doctor' ? (lang === 'bn' ? 'ডাক্তার' : 'Doctor') : lang === 'bn' ? 'থেরাপিস্ট' : 'Therapist'})
+                    </span>
+                  </p>
+                  <p className="text-xs text-[#5F738D]">
+                    {req.phone || req.email}
+                    {req.specialty ? ` · ${req.specialty}` : ''}
+                    {req.regNo ? ` · Reg: ${req.regNo}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleApproveClinician(req)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#15803D] text-white text-xs font-medium hover:bg-[#166534] cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'অনুমোদন' : 'Approve'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeclineClinician(req)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg bg-white border border-[#FCA5A5] text-[#B91C1C] text-xs font-medium hover:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'বাতিল' : 'Decline'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Doctor & Therapist Directory & RBAC Access */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-[#12366A] flex items-center gap-2">
             <Users className="w-4 h-4 text-[#2563EB]" />
             {lang === 'bn'
-              ? `থেরাপিস্ট তালিকা ও RBAC অ্যাক্সেস (${therapists.length})`
-              : `Therapists & RBAC (${therapists.length})`}
+              ? `ডাক্তার ও থেরাপিস্ট তালিকা (${therapists.length})`
+              : `Doctors & Therapists (${therapists.length})`}
           </h3>
           <button
             type="button"
@@ -482,7 +654,7 @@ export function TelehealthPanel() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            {lang === 'bn' ? 'নতুন থেরাপিস্ট' : 'Add Therapist'}
+            {lang === 'bn' ? 'নতুন যুক্ত করুন' : 'Add Clinician'}
           </button>
         </div>
 
@@ -593,22 +765,57 @@ export function TelehealthPanel() {
                 }
                 className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
               />
-              <div className="sm:col-span-2 space-y-1">
-                <label className="block text-[11px] font-semibold text-[#15803D]">
-                  {lang === 'bn'
-                    ? 'থেরাপিস্টের Gmail (শুধু এটি দিলেই লগইন করার সাথে সাথে অটো-লিংক হবে)'
-                    : 'Therapist Gmail (auto-links automatically on Google sign-in)'}
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="therapist@gmail.com"
-                  value={editingTherapist.email}
-                  onChange={(e) =>
-                    setEditingTherapist({ ...editingTherapist, email: e.target.value })
-                  }
-                  className="w-full min-h-[40px] px-3 rounded-xl border border-[#86EFAC] bg-white text-xs text-[#12366A]"
-                />
+              <select
+                value={editingTherapist.clinicianType || 'therapist'}
+                onChange={(e) =>
+                  setEditingTherapist({
+                    ...editingTherapist,
+                    clinicianType: e.target.value as 'therapist' | 'doctor',
+                  })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs font-medium text-[#12366A]"
+              >
+                <option value="therapist">{lang === 'bn' ? 'ধরন: থেরাপিস্ট' : 'Role: Therapist'}</option>
+                <option value="doctor">{lang === 'bn' ? 'ধরন: ডাক্তার' : 'Role: Doctor'}</option>
+              </select>
+              <input
+                type="text"
+                placeholder={lang === 'bn' ? 'BMDC / রেজিঃ নম্বর (ঐচ্ছিক)' : 'BMDC / Reg No. (optional)'}
+                value={editingTherapist.regNo || ''}
+                onChange={(e) =>
+                  setEditingTherapist({ ...editingTherapist, regNo: e.target.value })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-[#DCE7F2] bg-white text-xs text-[#12366A]"
+              />
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold text-[#15803D]">
+                    {lang === 'bn' ? 'মোবাইল নম্বর (OTP অটো-লিংক)' : 'Mobile (OTP auto-link)'}
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="01712345678"
+                    value={editingTherapist.phone || ''}
+                    onChange={(e) =>
+                      setEditingTherapist({ ...editingTherapist, phone: e.target.value })
+                    }
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[#86EFAC] bg-white text-xs text-[#12366A]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold text-[#15803D]">
+                    {lang === 'bn' ? 'Gmail (Google অটো-লিংক)' : 'Gmail (Google auto-link)'}
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="clinician@gmail.com"
+                    value={editingTherapist.email}
+                    onChange={(e) =>
+                      setEditingTherapist({ ...editingTherapist, email: e.target.value })
+                    }
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[#86EFAC] bg-white text-xs text-[#12366A]"
+                  />
+                </div>
               </div>
               <input
                 type="text"
@@ -710,11 +917,12 @@ export function TelehealthPanel() {
                     <p className="text-sm font-semibold text-[#12366A] truncate">
                       {lang === 'bn' ? t.nameBn : t.nameEn}{' '}
                       <span className="text-xs font-normal text-[#5F738D] tabular-nums">
-                        · ৳{t.feeBdt} ({t.durationMin}m)
+                        · {t.clinicianType === 'doctor' ? (lang === 'bn' ? 'ডাক্তার' : 'Doctor') : lang === 'bn' ? 'থেরাপিস্ট' : 'Therapist'} · ৳{t.feeBdt} ({t.durationMin}m)
                       </span>
                     </p>
                     <p className="text-xs text-[#5F738D] truncate">
                       {lang === 'bn' ? t.specialtyBn : t.specialtyEn}
+                      {t.phone ? ` · ${t.phone}` : ''}
                       {' · '}
                       <span className={t.active ? 'text-[#15803D] font-medium' : 'text-[#B45309] font-medium'}>
                         {t.active
@@ -725,7 +933,7 @@ export function TelehealthPanel() {
                             ? 'বন্ধ'
                             : 'Inactive'}
                       </span>
-                      {t.therapistUid ? ` · UID: ${t.therapistUid.slice(0, 8)}…` : ' · No UID linked'}
+                      {t.therapistUid ? ` · UID: ${t.therapistUid.slice(0, 8)}…` : ' · Auto-links on login'}
                     </p>
                   </div>
                 </div>
@@ -987,14 +1195,12 @@ export function TelehealthPanel() {
                     <MessageSquare className="w-3.5 h-3.5 text-[#2563EB]" />
                     {lang === 'bn' ? 'মেসেজ' : 'Chat'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveCallSession(s)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-medium hover:bg-[#1D4ED8] cursor-pointer"
-                  >
-                    <Video className="w-3.5 h-3.5" />
-                    {lang === 'bn' ? 'রুমে যুক্ত হন' : 'Join Room'}
-                  </button>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-[#DCE7F2] text-[#5F738D] text-[11px] font-medium">
+                    <Lock className="w-3 h-3" />
+                    {lang === 'bn'
+                      ? 'ভিডিও কল কেবল অভিভাবক ও নির্ধারিত ডাক্তার/থেরাপিস্টের জন্য'
+                      : 'Private call: Guardian ↔ Clinician only'}
+                  </span>
                 </div>
               </div>
             ))}
@@ -1016,15 +1222,6 @@ export function TelehealthPanel() {
           session={chatSession}
           senderRole="admin"
           onClose={() => setChatSession(null)}
-        />
-      )}
-
-      {activeCallSession && (
-        <VideoRoomModal
-          session={activeCallSession}
-          role="admin"
-          aiEnabled={config.aiAssistantEnabled}
-          onClose={() => setActiveCallSession(null)}
         />
       )}
     </div>

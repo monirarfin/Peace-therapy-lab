@@ -593,6 +593,9 @@
       "properties": {
         "therapistUid": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "clinicianType": { "type": "string", "enum": ["therapist", "doctor"] },
+        "regNo": { "type": "string", "maxLength": 80 },
         "nameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "nameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "specialtyBn": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -644,6 +647,7 @@
         "therapistId": { "type": "string", "maxLength": 128 },
         "therapistUid": { "type": "string", "maxLength": 128 },
         "therapistEmail": { "type": "string", "maxLength": 160 },
+        "therapistPhone": { "type": "string", "maxLength": 25 },
         "therapistNameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "therapistNameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
         "scheduledAt": { "type": "string", "maxLength": 40 },
@@ -805,12 +809,34 @@
       "properties": {
         "therapistId": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 25 },
         "therapistUid": { "type": "string", "maxLength": 128 },
         "active": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["therapistId", "email", "therapistUid", "active", "updatedAt", "updatedBy"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Mobile OTP or Google registered user profile for parents, therapists, and doctors with server-enforced approval status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["patient", "therapist", "doctor"] },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "email": { "type": "string", "maxLength": 160 },
+        "childName": { "type": "string", "maxLength": 100 },
+        "childAge": { "type": "string", "maxLength": 40 },
+        "specialty": { "type": "string", "maxLength": 120 },
+        "regNo": { "type": "string", "maxLength": 80 },
+        "approvalStatus": { "type": "string", "enum": ["approved", "pending", "declined"] },
+        "linkedTherapistId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "fullName", "phone", "email", "approvalStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -905,6 +931,10 @@
     "/childProfiles/{profileId}": {
       "schema": { "$ref": "#/entities/ChildProfile" },
       "description": "Private parent child profile, daily home practice checklist, and progress milestones."
+    },
+    "/userProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Registered parent, therapist, or doctor profile created after Google or Mobile OTP sign-in."
     }
   }
 }

@@ -107,7 +107,23 @@ interface VerifiedUser {
   uid: string;
   email: string;
   emailVerified: boolean;
+  phoneNumber: string;
   idToken: string;
+}
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = (raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('880') && digits.length === 13) return `+${digits}`;
+  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
+  if (digits.startsWith('1') && digits.length === 10) return `+880${digits}`;
+  return `+${digits}`;
+}
+
+function phonesMatch(a: string, b: string): boolean {
+  const na = normalizePhoneDigits(a);
+  const nb = normalizePhoneDigits(b);
+  return Boolean(na && nb && na === nb);
 }
 
 function base64UrlToBuffer(input: string): Buffer {
@@ -147,6 +163,7 @@ async function verifyFirebaseBearer(req: Request): Promise<VerifiedUser | null> 
       sub?: string;
       email?: string;
       email_verified?: boolean;
+      phone_number?: string;
       exp?: number;
       iat?: number;
     };
@@ -161,6 +178,7 @@ async function verifyFirebaseBearer(req: Request): Promise<VerifiedUser | null> 
       uid: payload.sub,
       email: typeof payload.email === 'string' ? payload.email.toLowerCase() : '',
       emailVerified: Boolean(payload.email_verified),
+      phoneNumber: typeof payload.phone_number === 'string' ? normalizePhoneDigits(payload.phone_number) : '',
       idToken: token,
     };
   } catch {
@@ -421,17 +439,23 @@ export function mountTelehealthRoutes(app: Express): void {
     const patientUid = fsStr(fields, 'patientUid');
     const therapistUid = fsStr(fields, 'therapistUid');
     const therapistEmail = fsStr(fields, 'therapistEmail').toLowerCase();
+    const therapistPhone = fsStr(fields, 'therapistPhone');
     const channelName = fsStr(fields, 'channelName');
     const paymentStatus = fsStr(fields, 'paymentStatus');
     const sessionStatus = fsStr(fields, 'status');
-    const isAdmin = await isCallerAdmin(user);
+    const isPatient = user.uid === patientUid;
     const isTherapist =
       (therapistUid !== '' && user.uid === therapistUid) ||
-      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail);
-    const isParticipant = user.uid === patientUid || isTherapist;
+      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail) ||
+      Boolean(user.phoneNumber && therapistPhone && phonesMatch(user.phoneNumber, therapistPhone));
 
-    if (!isAdmin && !isParticipant) {
-      res.status(403).json({ ok: false, error: 'Only assigned participants can join this room.' });
+    // Strict Privacy Rule: Video calling with a patient's guardian is strictly ONLY between
+    // the guardian and the assigned Therapist or Doctor (not even Admin can join private calls).
+    if (!isPatient && !isTherapist) {
+      res.status(403).json({
+        ok: false,
+        error: 'ভিডিও কল কেবল সংশ্লিষ্ট অভিভাবক এবং নির্ধারিত থেরাপিস্ট বা ডাক্তারের জন্য সংরক্ষিত।',
+      });
       return;
     }
     if (sessionStatus === 'cancelled') {
@@ -440,7 +464,7 @@ export function mountTelehealthRoutes(app: Express): void {
     }
 
     const hasValidReceipt = Boolean(paymentReceipt && verifyPaymentReceipt(paymentReceipt, sessionId));
-    if (!isAdmin && !isTherapist && paymentStatus !== 'paid' && !hasValidReceipt) {
+    if (!isTherapist && paymentStatus !== 'paid' && !hasValidReceipt) {
       res.status(402).json({
         ok: false,
         error: 'Payment must be verified before joining this video consultation.',
@@ -491,7 +515,7 @@ export function mountTelehealthRoutes(app: Express): void {
         uid: agoraUid,
         token,
         expiresAt,
-        role: isAdmin ? 'admin' : user.uid === therapistUid ? 'therapist' : 'patient',
+        role: isTherapist ? 'therapist' : 'patient',
       });
       return;
     }
@@ -505,7 +529,7 @@ export function mountTelehealthRoutes(app: Express): void {
       uid: agoraUid,
       token: null,
       expiresAt,
-      role: isAdmin ? 'admin' : user.uid === therapistUid ? 'therapist' : 'patient',
+      role: isTherapist ? 'therapist' : 'patient',
     });
   });
 
@@ -778,14 +802,16 @@ export function mountTelehealthRoutes(app: Express): void {
     }
     const therapistUid = fsStr(sessionDoc.fields, 'therapistUid');
     const therapistEmail = fsStr(sessionDoc.fields, 'therapistEmail').toLowerCase();
+    const therapistPhone = fsStr(sessionDoc.fields, 'therapistPhone');
     const isAdmin = await isCallerAdmin(user);
     const isTherapist =
       (therapistUid !== '' && user.uid === therapistUid) ||
-      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail);
+      Boolean(user.emailVerified && therapistEmail && user.email.toLowerCase() === therapistEmail) ||
+      Boolean(user.phoneNumber && therapistPhone && phonesMatch(user.phoneNumber, therapistPhone));
     if (!isAdmin && !isTherapist) {
       res.status(403).json({
         ok: false,
-        error: 'Only the assigned therapist or admin can generate AI clinical drafts.',
+        error: 'Only the assigned therapist, doctor, or admin can generate AI clinical drafts.',
       });
       return;
     }

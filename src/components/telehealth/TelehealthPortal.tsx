@@ -71,7 +71,7 @@ import type {
 } from '../../types';
 
 export function TelehealthPortal() {
-  const { lang, user, isAdmin, settings, signIn, goHome, navigateTo, notify } = useApp();
+  const { lang, user, userProfile, isAdmin, settings, goHome, navigateTo, notify } = useApp();
 
   const [config, setConfig] = useState<TelehealthConfig>(DEFAULT_TELEHEALTH_CONFIG);
   const [therapists, setTherapists] = useState<TherapistProfile[]>([]);
@@ -165,10 +165,34 @@ export function TelehealthPortal() {
       return;
     }
     const lowerEmail = (user.email || '').toLowerCase();
+    const userPhone = user.phoneNumber || '';
     try {
-      // Gmail Auto-Linking: find any therapist profile matching verified email or UID
+      // Auto-Linking: find any therapist/doctor profile matching verified phone, verified email, or UID
       let myTherapist: TherapistProfile | null = null;
-      if (lowerEmail && user.emailVerified) {
+      if (userPhone) {
+        const matchByPhone = await getDocs(
+          query(collection(db, 'therapists'), where('phone', '==', userPhone)),
+        ).catch(() => null);
+        if (matchByPhone && !matchByPhone.empty) {
+          const d = matchByPhone.docs[0];
+          const data = d.data() as Omit<TherapistProfile, 'id'>;
+          myTherapist = { id: d.id, ...data };
+          if (data.active && !data.therapistUid) {
+            await updateDoc(doc(db, 'therapists', d.id), {
+              therapistUid: user.uid,
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            }).catch(() => undefined);
+            await updateDoc(doc(db, 'therapistBindings', d.id), {
+              therapistUid: user.uid,
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            }).catch(() => undefined);
+            myTherapist = { ...myTherapist, therapistUid: user.uid };
+          }
+        }
+      }
+      if (!myTherapist && lowerEmail && user.emailVerified) {
         const matchByEmail = await getDocs(
           query(collection(db, 'therapists'), where('email', '==', lowerEmail)),
         ).catch(() => null);
@@ -202,7 +226,7 @@ export function TelehealthPortal() {
       }
       setLinkedTherapistProfile(myTherapist);
 
-      const [pSnap, tByUidSnap, tByEmailSnap] = await Promise.all([
+      const [pSnap, tByUidSnap, tByEmailSnap, tByPhoneSnap] = await Promise.all([
         getDocs(
           query(collection(db, 'telehealthSessions'), where('patientUid', '==', user.uid)),
         ).catch(() => null),
@@ -214,6 +238,11 @@ export function TelehealthPortal() {
               query(collection(db, 'telehealthSessions'), where('therapistEmail', '==', lowerEmail)),
             ).catch(() => null)
           : Promise.resolve(null),
+        userPhone
+          ? getDocs(
+              query(collection(db, 'telehealthSessions'), where('therapistPhone', '==', userPhone)),
+            ).catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (pSnap) {
         setPatientSessions(
@@ -222,12 +251,14 @@ export function TelehealthPortal() {
       }
 
       const merged = new Map<string, TelehealthSession>();
-      for (const snap of [tByUidSnap, tByEmailSnap]) {
+      for (const snap of [tByUidSnap, tByEmailSnap, tByPhoneSnap]) {
         if (!snap) continue;
         for (const d of snap.docs) {
           const data = { id: d.id, ...(d.data() as Omit<TelehealthSession, 'id'>) };
           merged.set(d.id, data);
-          if (!data.therapistUid && lowerEmail && (data.therapistEmail || '').toLowerCase() === lowerEmail) {
+          const emailMatch = Boolean(lowerEmail && (data.therapistEmail || '').toLowerCase() === lowerEmail);
+          const phoneMatch = Boolean(userPhone && data.therapistPhone === userPhone);
+          if (!data.therapistUid && (emailMatch || phoneMatch)) {
             void updateDoc(doc(db, 'telehealthSessions', d.id), {
               therapistUid: user.uid,
               updatedAt: serverTimestamp(),
@@ -251,11 +282,14 @@ export function TelehealthPortal() {
     if (user) {
       setBookingForm((prev) => ({
         ...prev,
-        patientName: prev.patientName || user.displayName || '',
+        patientName: prev.patientName || userProfile?.fullName || user.displayName || '',
+        phone: prev.phone || user.phoneNumber || userProfile?.phone || '',
+        childName: prev.childName || userProfile?.childName || '',
+        childAge: prev.childAge || userProfile?.childAge || '',
       }));
     }
     void loadUserSessions();
-  }, [user]);
+  }, [user, userProfile]);
 
   // Load live open slots whenever booking modal opens for a therapist
   useEffect(() => {
@@ -376,6 +410,7 @@ export function TelehealthPortal() {
           user &&
           t.active &&
           (t.therapistUid === user.uid ||
+            (user.phoneNumber && Boolean(t.phone) && t.phone === user.phoneNumber) ||
             (user.emailVerified &&
               Boolean(t.email) &&
               t.email.toLowerCase() === (user.email || '').toLowerCase())),
@@ -384,7 +419,7 @@ export function TelehealthPortal() {
   const handleBookSession = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      await signIn();
+      navigateTo('url', '#/patient-login');
       return;
     }
     if (!selectedTherapist) return;
@@ -404,8 +439,8 @@ export function TelehealthPortal() {
       const channelName = `ptl_${sessionId.replace(/[^a-zA-Z0-9]/g, '_')}`;
       const sessionPayload = {
         patientUid: user.uid,
-        patientEmail: (user.email || '').toLowerCase(),
-        patientName: (bookingForm.patientName || user.displayName || 'Parent').trim().slice(0, 100),
+        patientEmail: (user.email || userProfile?.email || '').toLowerCase(),
+        patientName: (bookingForm.patientName || userProfile?.fullName || user.displayName || 'Parent').trim().slice(0, 100),
         childName: bookingForm.childName.trim().slice(0, 100),
         childAge: (bookingForm.childAge || 'N/A').trim().slice(0, 40),
         phone: bookingForm.phone.trim().slice(0, 25),
@@ -413,6 +448,7 @@ export function TelehealthPortal() {
         therapistId: selectedTherapist.id,
         therapistUid: selectedTherapist.therapistUid || '',
         therapistEmail: (selectedTherapist.email || '').toLowerCase(),
+        therapistPhone: selectedTherapist.phone || '',
         therapistNameBn: selectedTherapist.nameBn,
         therapistNameEn: selectedTherapist.nameEn,
         scheduledAt: finalScheduledAt.slice(0, 40),
@@ -664,14 +700,20 @@ export function TelehealthPortal() {
             </>
           ) : (
             <div className="text-right">
-              <p className="text-xs font-semibold text-[#12366A]">{user.displayName || user.email}</p>
+              <p className="text-xs font-semibold text-[#12366A]">
+                {userProfile?.fullName || user.displayName || user.phoneNumber || user.email}
+              </p>
               <p className="text-[11px] text-[#5F738D]">
                 {isAdmin
                   ? 'Admin'
                   : isTherapistUser
-                    ? lang === 'bn'
-                      ? 'থেরাপিস্ট অ্যাকাউন্ট'
-                      : 'Therapist'
+                    ? linkedTherapistProfile?.clinicianType === 'doctor'
+                      ? lang === 'bn'
+                        ? 'ডাক্তার অ্যাকাউন্ট'
+                        : 'Doctor'
+                      : lang === 'bn'
+                        ? 'থেরাপিস্ট অ্যাকাউন্ট'
+                        : 'Therapist'
                     : lang === 'bn'
                       ? 'অভিভাবক অ্যাকাউন্ট'
                       : 'Parent / Patient'}
@@ -729,7 +771,7 @@ export function TelehealthPortal() {
           <TrendingUp className="w-4 h-4" />
           {lang === 'bn' ? 'সন্তানের প্রোফাইল ও প্রোগ্রেস' : 'Child Progress'}
         </button>
-        {(isTherapistUser || isAdmin) && (
+        {isTherapistUser && (
           <button
             type="button"
             onClick={() => setViewMode('therapist_desk')}
@@ -741,8 +783,8 @@ export function TelehealthPortal() {
           >
             <UserCheck className="w-4 h-4" />
             {lang === 'bn'
-              ? `থেরাপিস্ট ডেস্ক (${therapistSessions.length})`
-              : `Therapist Desk (${therapistSessions.length})`}
+              ? `ডাক্তার/থেরাপিস্ট ডেস্ক (${therapistSessions.length})`
+              : `Clinician Desk (${therapistSessions.length})`}
           </button>
         )}
       </div>
@@ -792,6 +834,7 @@ export function TelehealthPortal() {
                           {lang === 'bn' ? t.nameBn : t.nameEn}
                         </h3>
                         <p className="text-xs font-medium text-[#2563EB]">
+                          {t.clinicianType === 'doctor' ? (lang === 'bn' ? 'ডাক্তার · ' : 'Doctor · ') : ''}
                           {lang === 'bn' ? t.specialtyBn : t.specialtyEn}
                         </p>
                       </div>
@@ -820,7 +863,7 @@ export function TelehealthPortal() {
                     type="button"
                     onClick={() => {
                       if (!user) {
-                        void signIn();
+                        navigateTo('url', '#/patient-login');
                         return;
                       }
                       setSelectedTherapist(t);
@@ -844,15 +887,15 @@ export function TelehealthPortal() {
               <Lock className="w-8 h-8 text-[#2563EB] mx-auto" />
               <p className="text-sm text-[#334863]">
                 {lang === 'bn'
-                  ? 'আপনার বুকিং ও প্রেসক্রিপশন দেখতে গুগল দিয়ে সাইন-ইন করুন।'
-                  : 'Sign in with Google to view your private sessions and approved care plans.'}
+                  ? 'আপনার বুকিং ও প্রেসক্রিপশন দেখতে মোবাইল OTP বা Google দিয়ে সাইন-ইন করুন।'
+                  : 'Sign in with Mobile OTP or Google to view your private sessions and care plans.'}
               </p>
               <button
                 type="button"
-                onClick={() => void signIn()}
+                onClick={() => navigateTo('url', '#/patient-login')}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium cursor-pointer"
               >
-                {lang === 'bn' ? 'সাইন-ইন করুন' : 'Sign In'}
+                {lang === 'bn' ? 'লগইন / রেজিস্ট্রেশন করুন' : 'Sign In / Register'}
               </button>
             </div>
           ) : patientSessions.length === 0 ? (
@@ -1075,10 +1118,10 @@ export function TelehealthPortal() {
               </p>
               <button
                 type="button"
-                onClick={() => void signIn()}
+                onClick={() => navigateTo('url', '#/patient-login')}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium cursor-pointer"
               >
-                {lang === 'bn' ? 'সাইন-ইন করুন' : 'Sign In'}
+                {lang === 'bn' ? 'লগইন / রেজিস্ট্রেশন করুন' : 'Sign In / Register'}
               </button>
             </div>
           ) : (
@@ -1114,11 +1157,11 @@ export function TelehealthPortal() {
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {linkedTherapistProfile
                 ? lang === 'bn'
-                  ? `Gmail (${user.email}) দিয়ে আপনার থেরাপিস্ট প্রোফাইল স্বয়ংক্রিয়ভাবে যুক্ত রয়েছে।`
-                  : `Auto-linked via verified Gmail (${user.email}).`
+                  ? `${user.phoneNumber || user.email} দিয়ে আপনার ${linkedTherapistProfile.clinicianType === 'doctor' ? 'ডাক্তার' : 'থেরাপিস্ট'} প্রোফাইল স্বয়ংক্রিয়ভাবে যুক্ত রয়েছে।`
+                  : `Auto-linked via verified account (${user.phoneNumber || user.email}).`
                 : lang === 'bn'
-                  ? `অ্যাডমিন কেবল আপনার Gmail (${user.email}) যুক্ত করলেই স্বয়ংক্রিয়ভাবে অ্যাক্সেস পাবেন।`
-                  : `Ask Admin to add your Gmail (${user.email}) for automatic access.`}
+                  ? `অ্যাডমিন আপনার নম্বর/Gmail (${user.phoneNumber || user.email}) অনুমোদন করলেই অ্যাক্সেস চালু হবে।`
+                  : `Ask Admin to approve your account (${user.phoneNumber || user.email}).`}
             </span>
             {linkedTherapistProfile && (
               <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[#15803D]">
