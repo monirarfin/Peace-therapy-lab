@@ -14,6 +14,8 @@ import { PageEditorModal } from './components/admin/PageEditorModal';
 import { ToastHost } from './components/ToastHost';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { TelehealthPortal } from './components/telehealth/TelehealthPortal';
+import { PatientLoginPage } from './components/telehealth/PatientLoginPage';
+import { TherapistLoginPage } from './components/telehealth/TherapistLoginPage';
 import type { CustomPage, NavMenu, SiteSection } from './types';
 
 function PeaceTherapyApp() {
@@ -25,6 +27,7 @@ function PeaceTherapyApp() {
     sectionsLoading,
     activePageSlug,
     activeTelehealth,
+    activeAuthRoute,
     navigateTo,
     setAdminDrawerOpen,
     setActiveAdminTab,
@@ -108,7 +111,11 @@ function PeaceTherapyApp() {
       )}
 
       <main className="flex-1">
-        {activeTelehealth ? (
+        {activeAuthRoute === 'patient_login' ? (
+          <PatientLoginPage />
+        ) : activeAuthRoute === 'therapist_login' ? (
+          <TherapistLoginPage />
+        ) : activeTelehealth ? (
           <TelehealthPortal />
         ) : activePageSlug ? (
           <CustomPageView

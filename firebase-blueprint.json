@@ -601,7 +601,7 @@
         "credentialsEn": { "type": "string", "maxLength": 160 },
         "bioBn": { "type": "string", "maxLength": 800 },
         "bioEn": { "type": "string", "maxLength": 800 },
-        "photoUrl": { "type": "string", "maxLength": 500 },
+        "photoUrl": { "type": "string", "maxLength": 100000 },
         "feeBdt": { "type": "number" },
         "durationMin": { "type": "number" },
         "experienceYears": { "type": "number" },
@@ -797,6 +797,20 @@
         "assignedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["exerciseId", "titleBn", "titleEn", "category", "instructionsBn", "instructionsEn", "mediaUrl", "frequencyNote", "assignedByUid", "assignedByName", "assignedAt"]
+    },
+    "TherapistBinding": {
+      "title": "TherapistBinding",
+      "description": "Private Gmail-to-UID binding record isolated to admins and the matching therapist account.",
+      "type": "object",
+      "properties": {
+        "therapistId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "therapistUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["therapistId", "email", "therapistUid", "active", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -859,6 +873,10 @@
     "/therapists/{therapistId}": {
       "schema": { "$ref": "#/entities/TherapistProfile" },
       "description": "Active therapist directory readable publicly; managed by admins and auto-linkable by matching verified Gmail."
+    },
+    "/therapistBindings/{therapistId}": {
+      "schema": { "$ref": "#/entities/TherapistBinding" },
+      "description": "Private RBAC binding mapping verified therapist Gmail to Firebase UID (Admin or owner only)."
     },
     "/therapistSlots/{slotId}": {
       "schema": { "$ref": "#/entities/TherapistSlot" },

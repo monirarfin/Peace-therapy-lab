@@ -136,6 +136,7 @@ interface AppContextValue {
   customPages: CustomPage[];
   activePageSlug: string | null;
   activeTelehealth: boolean;
+  activeAuthRoute: 'patient_login' | 'therapist_login' | null;
   goHome: () => void;
   navigateTo: (linkType: NavLinkType, target: string) => void;
   settings: SiteSettings;
@@ -264,6 +265,13 @@ function isAdminRouteHash(hash: string): boolean {
   return /^#\/admin\/?$/i.test(hash.trim());
 }
 
+function parseAuthRouteFromHash(hash: string): 'patient_login' | 'therapist_login' | null {
+  const clean = hash.trim().toLowerCase();
+  if (clean === '#/patient-login' || clean === '#/patient-login/') return 'patient_login';
+  if (clean === '#/therapist-login' || clean === '#/therapist-login/') return 'therapist_login';
+  return null;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Language>(() => {
     try {
@@ -319,6 +327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('sections');
   const [activeTelehealth, setActiveTelehealth] = useState(false);
+  const [activeAuthRoute, setActiveAuthRoute] = useState<'patient_login' | 'therapist_login' | null>(null);
   const [editingSection, setEditingSection] = useState<SiteSection | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -347,10 +356,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isAdminRouteHash(hash)) {
         setActivePageSlug(null);
         setActiveTelehealth(false);
+        setActiveAuthRoute(null);
         setAdminDrawerOpen(true);
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         return;
       }
+      const authRoute = parseAuthRouteFromHash(hash);
+      if (authRoute) {
+        setActivePageSlug(null);
+        setActiveTelehealth(false);
+        setActiveAuthRoute(authRoute);
+        return;
+      }
+      setActiveAuthRoute(null);
       if (hash === '#/telehealth' || hash.startsWith('#/telehealth?')) {
         setActivePageSlug(null);
         setActiveTelehealth(true);
@@ -397,6 +415,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const goHome = useCallback(() => {
     setActivePageSlug(null);
     setActiveTelehealth(false);
+    setActiveAuthRoute(null);
     if (window.location.hash) {
       window.history.pushState(null, '', window.location.pathname + window.location.search);
     }
@@ -429,6 +448,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (linkType === 'page') {
         const slug = sanitizeSlug(target.replace(/^#?\/?page\//i, ''));
         setActiveTelehealth(false);
+        setActiveAuthRoute(null);
         setActivePageSlug(slug);
         window.location.hash = `/page/${slug}`;
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -436,8 +456,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (linkType === 'url') {
         const cleaned = target.trim();
+        const authRoute = parseAuthRouteFromHash(cleaned);
+        if (authRoute) {
+          setActivePageSlug(null);
+          setActiveTelehealth(false);
+          setActiveAuthRoute(authRoute);
+          window.location.hash = cleaned.slice(1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
         if (cleaned === '#/telehealth' || cleaned.startsWith('#/telehealth?')) {
           setActivePageSlug(null);
+          setActiveAuthRoute(null);
           setActiveTelehealth(true);
           window.location.hash = cleaned.slice(1);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -447,15 +477,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (cleaned.startsWith('#/page/')) {
           const slug = sanitizeSlug(cleaned.replace(/^#\/page\//i, ''));
           setActiveTelehealth(false);
+          setActiveAuthRoute(null);
           setActivePageSlug(slug);
           window.location.hash = `/page/${slug}`;
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (cleaned.startsWith('#')) {
           const id = cleaned.slice(1);
-          const wasOnPage = Boolean(activePageSlug) || activeTelehealth;
+          const wasOnPage = Boolean(activePageSlug) || activeTelehealth || Boolean(activeAuthRoute);
           if (wasOnPage) {
             setActivePageSlug(null);
             setActiveTelehealth(false);
+            setActiveAuthRoute(null);
             window.history.pushState(null, '', window.location.pathname + window.location.search);
           }
           window.setTimeout(() => scrollToSectionId(id), wasOnPage ? 80 : 0);
@@ -470,17 +502,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       // section target
       const cleanId = target.replace(/^#/, '').trim();
-      const wasOnPage = Boolean(activePageSlug) || activeTelehealth;
+      const wasOnPage = Boolean(activePageSlug) || activeTelehealth || Boolean(activeAuthRoute);
       if (wasOnPage) {
         setActivePageSlug(null);
         setActiveTelehealth(false);
+        setActiveAuthRoute(null);
         window.history.pushState(null, '', window.location.pathname + window.location.search);
       }
       if (cleanId) {
         window.setTimeout(() => scrollToSectionId(cleanId), wasOnPage ? 80 : 0);
       }
     },
-    [activePageSlug, goHome, scrollToSectionId],
+    [activePageSlug, activeTelehealth, activeAuthRoute, goHome, scrollToSectionId],
   );
 
   // Auth listener & admin verification
@@ -2302,6 +2335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     customPages,
     activePageSlug,
     activeTelehealth,
+    activeAuthRoute,
     goHome,
     navigateTo,
     settings,

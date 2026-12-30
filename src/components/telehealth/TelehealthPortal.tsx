@@ -21,6 +21,7 @@ import {
   BookOpen,
   ClipboardList,
   Wallet,
+  UserCircle2,
 } from 'lucide-react';
 import {
   collection,
@@ -39,6 +40,7 @@ import { db } from '../../lib/firebase';
 import { useApp } from '../../context/AppContext';
 import {
   DEFAULT_TELEHEALTH_CONFIG,
+  isSafeAvatarUrl,
   parseActionPlan,
   parseCitations,
   parseTelehealthQueryFromHash,
@@ -57,6 +59,7 @@ import { SoapHistoryModal } from './SoapHistoryModal';
 import { ExerciseLibraryPanel } from './ExerciseLibraryPanel';
 import { PayoutReportPanel } from './PayoutReportPanel';
 import { AssignedExercisesModal } from './AssignedExercisesModal';
+import { TherapistProfileEditor } from './TherapistProfileEditor';
 import type {
   ClinicalActionPlan,
   ResearchCitation,
@@ -68,7 +71,7 @@ import type {
 } from '../../types';
 
 export function TelehealthPortal() {
-  const { lang, user, isAdmin, settings, signIn, goHome, notify } = useApp();
+  const { lang, user, isAdmin, settings, signIn, goHome, navigateTo, notify } = useApp();
 
   const [config, setConfig] = useState<TelehealthConfig>(DEFAULT_TELEHEALTH_CONFIG);
   const [therapists, setTherapists] = useState<TherapistProfile[]>([]);
@@ -76,7 +79,7 @@ export function TelehealthPortal() {
   const [therapistSessions, setTherapistSessions] = useState<TelehealthSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'book' | 'my_sessions' | 'child_profile' | 'therapist_desk'>('book');
-  const [deskTab, setDeskTab] = useState<'sessions' | 'slots' | 'exercises' | 'payouts'>('sessions');
+  const [deskTab, setDeskTab] = useState<'sessions' | 'messages' | 'slots' | 'exercises' | 'payouts' | 'profile'>('sessions');
   const [linkedTherapistProfile, setLinkedTherapistProfile] = useState<TherapistProfile | null>(null);
 
   // Booking form modal + live open slots
@@ -173,8 +176,13 @@ export function TelehealthPortal() {
           const d = matchByEmail.docs[0];
           const data = d.data() as Omit<TherapistProfile, 'id'>;
           myTherapist = { id: d.id, ...data };
-          if (!data.therapistUid) {
+          if (data.active && !data.therapistUid) {
             await updateDoc(doc(db, 'therapists', d.id), {
+              therapistUid: user.uid,
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            }).catch(() => undefined);
+            await updateDoc(doc(db, 'therapistBindings', d.id), {
               therapistUid: user.uid,
               updatedAt: serverTimestamp(),
               updatedBy: user.uid,
@@ -283,6 +291,25 @@ export function TelehealthPortal() {
     };
   }, [selectedTherapist]);
 
+  // Honor ?view=my_sessions | child_profile | therapist_desk | book query param from dedicated login pages
+  useEffect(() => {
+    const syncViewParam = () => {
+      const params = parseTelehealthQueryFromHash(window.location.hash);
+      const requested = params.get('view');
+      if (
+        requested === 'book' ||
+        requested === 'my_sessions' ||
+        requested === 'child_profile' ||
+        requested === 'therapist_desk'
+      ) {
+        setViewMode(requested);
+      }
+    };
+    syncViewParam();
+    window.addEventListener('hashchange', syncViewParam);
+    return () => window.removeEventListener('hashchange', syncViewParam);
+  }, []);
+
   // Verify SSLCommerz return callback params on load
   useEffect(() => {
     const params = parseTelehealthQueryFromHash(window.location.hash);
@@ -339,17 +366,20 @@ export function TelehealthPortal() {
     }
   }, [user, lang, notify]);
 
+  const isTherapistInactive = !isAdmin && Boolean(linkedTherapistProfile && !linkedTherapistProfile.active);
   const isTherapistUser =
-    Boolean(linkedTherapistProfile) ||
-    therapistSessions.length > 0 ||
-    therapists.some(
-      (t) =>
-        user &&
-        (t.therapistUid === user.uid ||
-          (user.emailVerified &&
-            Boolean(t.email) &&
-            t.email.toLowerCase() === (user.email || '').toLowerCase())),
-    );
+    !isTherapistInactive &&
+    (Boolean(linkedTherapistProfile) ||
+      therapistSessions.length > 0 ||
+      therapists.some(
+        (t) =>
+          user &&
+          t.active &&
+          (t.therapistUid === user.uid ||
+            (user.emailVerified &&
+              Boolean(t.email) &&
+              t.email.toLowerCase() === (user.email || '').toLowerCase())),
+      ));
 
   const handleBookSession = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -614,15 +644,24 @@ export function TelehealthPortal() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!user ? (
-            <button
-              type="button"
-              onClick={() => void signIn()}
-              className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium hover:bg-[#1D4ED8] cursor-pointer"
-            >
-              {lang === 'bn' ? 'গুগল দিয়ে সাইন-ইন' : 'Sign in with Google'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => navigateTo('url', '#/patient-login')}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] text-white text-xs sm:text-sm font-medium hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'bn' ? 'অভিভাবক লগইন' : 'Patient Login'}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('url', '#/therapist-login')}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl border border-[#DCE7F2] bg-white text-[#12366A] text-xs sm:text-sm font-medium hover:bg-[#EEF5FB] cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'bn' ? 'থেরাপিস্ট লগইন' : 'Therapist Login'}
+              </button>
+            </>
           ) : (
             <div className="text-right">
               <p className="text-xs font-semibold text-[#12366A]">{user.displayName || user.email}</p>
@@ -737,9 +776,17 @@ export function TelehealthPortal() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center font-bold text-lg shrink-0">
-                        {(lang === 'bn' ? t.nameBn : t.nameEn).slice(0, 1)}
-                      </div>
+                      {t.photoUrl && isSafeAvatarUrl(t.photoUrl) ? (
+                        <img
+                          src={t.photoUrl}
+                          alt={lang === 'bn' ? t.nameBn : t.nameEn}
+                          className="w-12 h-12 rounded-2xl object-cover shrink-0 border border-[#DCE7F2] bg-[#EFF6FF]"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center font-bold text-lg shrink-0">
+                          {(lang === 'bn' ? t.nameBn : t.nameEn).slice(0, 1)}
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <h3 className="text-base font-bold text-[#12366A] leading-snug">
                           {lang === 'bn' ? t.nameBn : t.nameEn}
@@ -1044,7 +1091,22 @@ export function TelehealthPortal() {
       )}
 
       {/* ---------- THERAPIST RBAC DESK (PHASE 2) ---------- */}
-      {viewMode === 'therapist_desk' && user && (
+      {viewMode === 'therapist_desk' && user && isTherapistInactive && (
+        <div className="p-8 rounded-3xl bg-[#FFFBEB] border border-[#FDE68A] text-center space-y-2 max-w-xl mx-auto">
+          <p className="text-base font-bold text-[#92400E]">
+            {lang === 'bn'
+              ? 'আপনার থেরাপিস্ট অ্যাকাউন্ট সাময়িকভাবে বন্ধ আছে'
+              : 'Your Therapist Account Is Currently Inactive'}
+          </p>
+          <p className="text-xs text-[#92400E]/90 leading-relaxed">
+            {lang === 'bn'
+              ? 'পুনরায় অ্যাক্সেস চালু করতে ক্লিনিক অ্যাডমিনের সাথে যোগাযোগ করুন।'
+              : 'Please contact the clinic administrator to re-enable access.'}
+          </p>
+        </div>
+      )}
+
+      {viewMode === 'therapist_desk' && user && !isTherapistInactive && (
         <div className="space-y-5">
           {/* Gmail Auto-Link Status */}
           <div className="p-4 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 text-xs text-[#166534]">
@@ -1059,7 +1121,14 @@ export function TelehealthPortal() {
                   : `Ask Admin to add your Gmail (${user.email}) for automatic access.`}
             </span>
             {linkedTherapistProfile && (
-              <span className="text-[11px] font-semibold text-[#15803D]">
+              <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[#15803D]">
+                {linkedTherapistProfile.photoUrl && isSafeAvatarUrl(linkedTherapistProfile.photoUrl) && (
+                  <img
+                    src={linkedTherapistProfile.photoUrl}
+                    alt={lang === 'bn' ? linkedTherapistProfile.nameBn : linkedTherapistProfile.nameEn}
+                    className="w-6 h-6 rounded-full object-cover border border-[#86EFAC]"
+                  />
+                )}
                 {lang === 'bn' ? linkedTherapistProfile.nameBn : linkedTherapistProfile.nameEn}
               </span>
             )}
@@ -1075,6 +1144,12 @@ export function TelehealthPortal() {
                   en: `Sessions (${therapistSessions.length})`,
                   Icon: Video,
                 },
+                {
+                  key: 'messages',
+                  bn: `পেশেন্ট মেসেজ (${therapistSessions.length})`,
+                  en: `Messages (${therapistSessions.length})`,
+                  Icon: MessageSquare,
+                },
                 { key: 'slots', bn: 'স্লট ক্যালেন্ডার', en: 'Slot Calendar', Icon: Calendar },
                 {
                   key: 'exercises',
@@ -1083,6 +1158,7 @@ export function TelehealthPortal() {
                   Icon: BookOpen,
                 },
                 { key: 'payouts', bn: 'পে-আউট হিসাব', en: 'Payout Report', Icon: Wallet },
+                { key: 'profile', bn: 'আমার প্রোফাইল', en: 'My Profile', Icon: UserCircle2 },
               ] as const
             ).map(({ key, bn, en, Icon }) => (
               <button
@@ -1205,6 +1281,57 @@ export function TelehealthPortal() {
             </>
           )}
 
+          {/* Sub-tab: Patient Messages Inbox */}
+          {deskTab === 'messages' && (
+            <div className="space-y-3">
+              {therapistSessions.length === 0 ? (
+                <div className="p-10 rounded-3xl bg-white border border-dashed border-[#DCE7F2] text-center text-sm text-[#5F738D]">
+                  {lang === 'bn'
+                    ? 'কোনো রোগী/অভিভাবকের সেশন এখনো যুক্ত হয়নি। বুকিং এলে এখান থেকেই সরাসরি মেসেজিং করতে পারবেন।'
+                    : 'No patient conversations yet. Once a session is booked, you can chat securely here.'}
+                </div>
+              ) : (
+                therapistSessions.map((sess) => (
+                  <div
+                    key={sess.id}
+                    className="p-4 sm:p-5 rounded-3xl bg-white border border-[#DCE7F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-[#93C5FD] transition-colors"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center font-bold text-base shrink-0">
+                        {(sess.childName || sess.patientName || 'P').slice(0, 1)}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-bold text-[#12366A] truncate">
+                            {sess.childName} ({sess.childAge})
+                          </h3>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
+                            {sess.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#5F738D] truncate">
+                          {lang === 'bn' ? 'অভিভাবক:' : 'Parent:'} {sess.patientName} · {sess.scheduledAt}
+                        </p>
+                        {sess.concernNotes && (
+                          <p className="text-xs text-[#334863] line-clamp-1">{sess.concernNotes}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setChatSession({ session: sess, role: 'therapist' })}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-medium shrink-0 cursor-pointer"
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      {lang === 'bn' ? 'চ্যাট খুলুন' : 'Open Chat'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
           {/* Sub-tab: Live Slot Calendar */}
           {deskTab === 'slots' &&
             (linkedTherapistProfile ? (
@@ -1233,6 +1360,25 @@ export function TelehealthPortal() {
               mode="therapist"
             />
           )}
+
+          {/* Sub-tab: Therapist Self-Service Profile & Avatar */}
+          {deskTab === 'profile' &&
+            (linkedTherapistProfile ? (
+              <TherapistProfileEditor
+                key={linkedTherapistProfile.id}
+                therapist={linkedTherapistProfile}
+                onUpdated={(next) => {
+                  setLinkedTherapistProfile(next);
+                  setTherapists((prev) => prev.map((t) => (t.id === next.id ? next : t)));
+                }}
+              />
+            ) : (
+              <div className="p-8 rounded-2xl bg-white border border-dashed border-[#DCE7F2] text-center text-xs text-[#5F738D]">
+                {lang === 'bn'
+                  ? 'প্রোফাইল ছবি আপলোড ও এডিট করতে অ্যাডমিন প্যানেল থেকে আপনার Gmail যুক্ত করুন।'
+                  : 'Ask Admin to link your Gmail in Admin → Telehealth to edit your profile and photo.'}
+              </div>
+            ))}
         </div>
       )}
 

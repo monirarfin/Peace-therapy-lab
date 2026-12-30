@@ -150,3 +150,51 @@ export function safeCsvCell(raw: string | number): string {
   const guarded = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   return `"${guarded.replace(/"/g, '""')}"`;
 }
+
+export function isSafeAvatarUrl(raw: string): boolean {
+  const s = (raw || '').trim();
+  if (!s || s.length > 100000) return false;
+  if (/^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/i.test(s)) return true;
+  return isSafeHttpsUrl(s);
+}
+
+export async function compressProfileImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('INVALID_TYPE');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('FILE_TOO_LARGE');
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('READ_FAILED'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
+    el.src = dataUrl;
+  });
+
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('CANVAS_UNAVAILABLE');
+
+  const side = Math.min(img.width, img.height);
+  const sx = (img.width - side) / 2;
+  const sy = (img.height - side) / 2;
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+  let out = canvas.toDataURL('image/webp', 0.82);
+  if (out.length > 90000) out = canvas.toDataURL('image/webp', 0.65);
+  if (out.length > 90000) out = canvas.toDataURL('image/jpeg', 0.68);
+  if (out.length > 98000) throw new Error('TOO_LARGE_AFTER_COMPRESS');
+  return out;
+}

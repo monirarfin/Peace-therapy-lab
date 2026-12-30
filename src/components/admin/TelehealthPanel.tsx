@@ -20,6 +20,7 @@ import {
   ClipboardList,
   BookOpen,
   Wallet,
+  Upload,
 } from 'lucide-react';
 import {
   collection,
@@ -37,7 +38,9 @@ import { useApp } from '../../context/AppContext';
 import {
   DEFAULT_TELEHEALTH_CONFIG,
   DEFAULT_TELEHEALTH_HEALTH,
+  compressProfileImage,
   createEmptyTherapist,
+  isSafeAvatarUrl,
   isValidAgoraAppId,
 } from '../../lib/telehealth';
 import { printPaymentReceiptPdf } from '../../lib/telehealthPrint';
@@ -176,7 +179,7 @@ export function TelehealthPanel() {
         credentialsEn: editingTherapist.credentialsEn.trim().slice(0, 160),
         bioBn: editingTherapist.bioBn.trim().slice(0, 800),
         bioEn: editingTherapist.bioEn.trim().slice(0, 800),
-        photoUrl: editingTherapist.photoUrl.trim().slice(0, 500),
+        photoUrl: isSafeAvatarUrl(editingTherapist.photoUrl) ? editingTherapist.photoUrl.trim() : '',
         feeBdt: Math.max(0, Math.min(50000, Number(editingTherapist.feeBdt) || 0)),
         durationMin: Math.max(15, Math.min(120, Number(editingTherapist.durationMin) || 40)),
         experienceYears: Math.max(0, Math.min(60, Number(editingTherapist.experienceYears) || 0)),
@@ -188,6 +191,14 @@ export function TelehealthPanel() {
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       });
+      await setDoc(doc(db, 'therapistBindings', id), {
+        therapistId: id,
+        email: editingTherapist.email.trim().toLowerCase(),
+        therapistUid: editingTherapist.therapistUid.trim(),
+        active: Boolean(editingTherapist.active),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      }).catch(() => undefined);
       setEditingTherapist(null);
       notify(lang === 'bn' ? 'থেরাপিস্ট প্রোফাইল সেভ হয়েছে।' : 'Therapist profile saved.', 'success');
       await loadAll();
@@ -201,6 +212,7 @@ export function TelehealthPanel() {
   const handleDeleteTherapist = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'therapists', id));
+      await deleteDoc(doc(db, 'therapistBindings', id)).catch(() => undefined);
       setTherapists((prev) => prev.filter((t) => t.id !== id));
       notify(lang === 'bn' ? 'থেরাপিস্ট মুছে ফেলা হয়েছে।' : 'Therapist removed.', 'info');
     } catch {
@@ -479,6 +491,73 @@ export function TelehealthPanel() {
             onSubmit={handleSaveTherapist}
             className="p-4 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] space-y-3"
           >
+            <div className="flex flex-wrap items-center gap-3 pb-2 border-b border-[#BFDBFE]">
+              <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white border border-[#DCE7F2] flex items-center justify-center shrink-0">
+                {editingTherapist.photoUrl && isSafeAvatarUrl(editingTherapist.photoUrl) ? (
+                  <img
+                    src={editingTherapist.photoUrl}
+                    alt={editingTherapist.nameEn || 'Therapist'}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-lg font-bold text-[#2563EB]">
+                    {(editingTherapist.nameBn || editingTherapist.nameEn || 'T').slice(0, 1)}
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 min-w-[200px] space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'ছবি আপলোড' : 'Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        void compressProfileImage(file)
+                          .then((dataUrl) =>
+                            setEditingTherapist((prev) =>
+                              prev ? { ...prev, photoUrl: dataUrl } : prev,
+                            ),
+                          )
+                          .catch(() =>
+                            notify(
+                              lang === 'bn'
+                                ? 'ছবি প্রসেস করা যায়নি (JPG/PNG/WebP, সর্বোচ্চ ৫ MB)।'
+                                : 'Could not process image (JPG/PNG/WebP, max 5 MB).',
+                              'error',
+                            ),
+                          );
+                      }}
+                    />
+                  </label>
+                  {editingTherapist.photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingTherapist({ ...editingTherapist, photoUrl: '' })
+                      }
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#FEE2E2] text-[#DC2626] text-xs font-medium hover:bg-[#FECACA] cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'ছবি মুছুন' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  placeholder="https://example.com/photo.jpg (optional)"
+                  value={editingTherapist.photoUrl.startsWith('data:') ? '' : editingTherapist.photoUrl}
+                  onChange={(e) =>
+                    setEditingTherapist({ ...editingTherapist, photoUrl: e.target.value })
+                  }
+                  className="w-full min-h-[34px] px-2.5 rounded-lg border border-[#DCE7F2] bg-white text-[11px] text-[#12366A]"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -615,17 +694,40 @@ export function TelehealthPanel() {
                 key={t.id}
                 className="p-3.5 rounded-2xl border border-[#DCE7F2] bg-white flex items-center justify-between gap-3"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#12366A] truncate">
-                    {lang === 'bn' ? t.nameBn : t.nameEn}{' '}
-                    <span className="text-xs font-normal text-[#5F738D] tabular-nums">
-                      · ৳{t.feeBdt} ({t.durationMin}m)
-                    </span>
-                  </p>
-                  <p className="text-xs text-[#5F738D] truncate">
-                    {lang === 'bn' ? t.specialtyBn : t.specialtyEn}
-                    {t.therapistUid ? ` · UID: ${t.therapistUid.slice(0, 8)}…` : ' · No UID linked'}
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  {t.photoUrl && isSafeAvatarUrl(t.photoUrl) ? (
+                    <img
+                      src={t.photoUrl}
+                      alt={lang === 'bn' ? t.nameBn : t.nameEn}
+                      className="w-10 h-10 rounded-xl object-cover shrink-0 border border-[#DCE7F2] bg-[#EFF6FF]"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center font-bold text-sm shrink-0">
+                      {(lang === 'bn' ? t.nameBn : t.nameEn).slice(0, 1)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#12366A] truncate">
+                      {lang === 'bn' ? t.nameBn : t.nameEn}{' '}
+                      <span className="text-xs font-normal text-[#5F738D] tabular-nums">
+                        · ৳{t.feeBdt} ({t.durationMin}m)
+                      </span>
+                    </p>
+                    <p className="text-xs text-[#5F738D] truncate">
+                      {lang === 'bn' ? t.specialtyBn : t.specialtyEn}
+                      {' · '}
+                      <span className={t.active ? 'text-[#15803D] font-medium' : 'text-[#B45309] font-medium'}>
+                        {t.active
+                          ? lang === 'bn'
+                            ? 'সক্রিয়'
+                            : 'Active'
+                          : lang === 'bn'
+                            ? 'বন্ধ'
+                            : 'Inactive'}
+                      </span>
+                      {t.therapistUid ? ` · UID: ${t.therapistUid.slice(0, 8)}…` : ' · No UID linked'}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button

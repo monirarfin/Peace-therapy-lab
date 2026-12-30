@@ -189,6 +189,20 @@ export function Footer() {
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
+              onClick={() => navigateTo('url', '#/patient-login')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              {lang === 'bn' ? 'পেশেন্ট পোর্টাল লগইন' : 'Patient Login'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('url', '#/therapist-login')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              {lang === 'bn' ? 'থেরাপিস্ট লগইন' : 'Therapist Login'}
+            </button>
+            <button
+              type="button"
               onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
               className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
