@@ -73,6 +73,7 @@ export function TelehealthPanel() {
   const [pendingClinicians, setPendingClinicians] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [togglingTestMode, setTogglingTestMode] = useState(false);
 
   const [editingTherapist, setEditingTherapist] = useState<TherapistProfile | null>(null);
   const [savingTherapist, setSavingTherapist] = useState(false);
@@ -154,6 +155,7 @@ export function TelehealthPanel() {
         sslcommerzMode: config.sslcommerzMode === 'live' ? 'live' : 'sandbox',
         currency: config.currency === 'USD' ? 'USD' : 'BDT',
         aiAssistantEnabled: Boolean(config.aiAssistantEnabled),
+        videoTestMode: Boolean(config.videoTestMode),
         defaultDurationMin: Math.min(120, Math.max(15, Number(config.defaultDurationMin) || 40)),
         platformFeePercent: Math.min(80, Math.max(0, Number(config.platformFeePercent ?? 15))),
         instructionsBn: (config.instructionsBn || '').slice(0, 600),
@@ -169,6 +171,48 @@ export function TelehealthPanel() {
       notify(lang === 'bn' ? 'সেটিংস সেভ করা যায়নি।' : 'Could not save settings.', 'error');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleToggleTestMode = async () => {
+    if (!user || togglingTestMode) return;
+    const nextValue = !config.videoTestMode;
+    const cleanId = isValidAgoraAppId(config.agoraAppId.trim()) ? config.agoraAppId.trim() : '';
+    setTogglingTestMode(true);
+    try {
+      await setDoc(doc(db, 'telehealthConfig', 'public'), {
+        agoraEnabled: Boolean(config.agoraEnabled),
+        agoraAppId: cleanId,
+        sslcommerzEnabled: Boolean(config.sslcommerzEnabled),
+        sslcommerzMode: config.sslcommerzMode === 'live' ? 'live' : 'sandbox',
+        currency: config.currency === 'USD' ? 'USD' : 'BDT',
+        aiAssistantEnabled: Boolean(config.aiAssistantEnabled),
+        videoTestMode: nextValue,
+        defaultDurationMin: Math.min(120, Math.max(15, Number(config.defaultDurationMin) || 40)),
+        platformFeePercent: Math.min(80, Math.max(0, Number(config.platformFeePercent ?? 15))),
+        instructionsBn: (config.instructionsBn || '').slice(0, 600),
+        instructionsEn: (config.instructionsEn || '').slice(0, 600),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+      setConfig((prev) => ({ ...prev, videoTestMode: nextValue }));
+      notify(
+        nextValue
+          ? lang === 'bn'
+            ? 'টেস্ট মোড চালু হয়েছে — এখন পেমেন্ট ছাড়াই অভিভাবক ও ডাক্তার/থেরাপিস্ট ভিডিও কলে যুক্ত হতে পারবেন।'
+            : 'Test Mode enabled — parents and assigned clinicians can now join video calls without payment.'
+          : lang === 'bn'
+            ? 'টেস্ট মোড বন্ধ হয়েছে — এখন ভিডিও কলের আগে SSLCommerz পেমেন্ট প্রয়োজন হবে।'
+            : 'Test Mode disabled — SSLCommerz payment is now required before joining calls.',
+        'success',
+      );
+    } catch {
+      notify(
+        lang === 'bn' ? 'টেস্ট মোড পরিবর্তন করা যায়নি।' : 'Could not update Test Mode.',
+        'error',
+      );
+    } finally {
+      setTogglingTestMode(false);
     }
   };
 
@@ -457,6 +501,80 @@ export function TelehealthPanel() {
             </p>
           </div>
         </div>
+      </div>
+
+      {/* 1-Click Video Calling Test Mode Toggle */}
+      <div
+        className={`p-4 sm:p-5 rounded-2xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+          config.videoTestMode
+            ? 'bg-[#FFFBEB] border-[#FCD34D]'
+            : 'bg-white border-[#DCE7F2]'
+        }`}
+      >
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Video
+              className={`w-4 h-4 shrink-0 ${
+                config.videoTestMode ? 'text-[#B45309]' : 'text-[#2563EB]'
+              }`}
+            />
+            <h3 className="text-sm font-bold text-[#12366A]">
+              {lang === 'bn'
+                ? 'ভিডিও কল টেস্ট মোড (SSLCommerz পেমেন্ট ছাড়াই ফ্রি কল)'
+                : 'Video Call Test Mode (Free Calls Without Payment)'}
+            </h3>
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                config.videoTestMode
+                  ? 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/40'
+                  : 'bg-[#F1F5F9] text-[#475569]'
+              }`}
+            >
+              {config.videoTestMode
+                ? lang === 'bn'
+                  ? 'চালু (ON)'
+                  : 'ON'
+                : lang === 'bn'
+                  ? 'বন্ধ (OFF)'
+                  : 'OFF'}
+            </span>
+          </div>
+          <p className="text-xs text-[#5F738D] leading-relaxed">
+            {lang === 'bn'
+              ? 'চালু থাকলে অভিভাবক এবং নির্ধারিত ডাক্তার/থেরাপিস্ট পেমেন্ট ছাড়াই সরাসরি ভিডিও কল, ট্রান্সক্রিপ্ট ও AI প্রেসক্রিপশনসহ সব সেবা ব্যবহার করতে পারবেন। প্রাইভেসি আগের মতোই সুরক্ষিত থাকবে—অ্যাডমিন বা অন্য কেউ কলে ঢুকতে পারবেন না।'
+              : 'When ON, parents and assigned doctors/therapists can join video calls and use transcripts, AI drafts, and care plans without SSLCommerz payment. Call privacy stays strictly enforced.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(config.videoTestMode)}
+          disabled={togglingTestMode}
+          onClick={() => void handleToggleTestMode()}
+          className={`shrink-0 min-h-[44px] px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 ${
+            config.videoTestMode
+              ? 'bg-[#B45309] hover:bg-[#92400E] text-white'
+              : 'bg-[#12366A] hover:bg-[#0E2B54] text-white'
+          }`}
+        >
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              config.videoTestMode ? 'bg-[#FDE68A]' : 'bg-[#93C5FD]'
+            }`}
+          />
+          {togglingTestMode
+            ? lang === 'bn'
+              ? 'পরিবর্তন হচ্ছে...'
+              : 'Updating...'
+            : config.videoTestMode
+              ? lang === 'bn'
+                ? 'টেস্ট মোড বন্ধ করুন'
+                : 'Turn Off Test Mode'
+              : lang === 'bn'
+                ? 'টেস্ট মোড চালু করুন'
+                : 'Turn On Test Mode'}
+        </button>
       </div>
 
       {/* Agora & SSLCommerz Configuration Form */}

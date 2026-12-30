@@ -467,6 +467,7 @@ export interface TelehealthConfig {
   sslcommerzMode: 'sandbox' | 'live';
   currency: 'BDT' | 'USD';
   aiAssistantEnabled: boolean;
+  videoTestMode?: boolean;
   defaultDurationMin: number;
   platformFeePercent?: number;
   instructionsBn: string;

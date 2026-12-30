@@ -500,9 +500,13 @@ export function TelehealthPortal() {
       await loadUserSessions();
       setViewMode('my_sessions');
       notify(
-        lang === 'bn'
-          ? 'বুকিং তৈরি হয়েছে। SSLCommerz দিয়ে পেমেন্ট সম্পন্ন করে ভিডিও সেশন নিশ্চিত করুন।'
-          : 'Session reserved. Complete SSLCommerz payment to unlock your video room.',
+        config.videoTestMode
+          ? lang === 'bn'
+            ? 'বুকিং তৈরি হয়েছে! টেস্ট মোড চালু থাকায় SSLCommerz পেমেন্ট ছাড়াই সরাসরি ভিডিও কলে যুক্ত হতে পারবেন।'
+            : 'Session booked! Test Mode is ON — you can join the video call directly without payment.'
+          : lang === 'bn'
+            ? 'বুকিং তৈরি হয়েছে। SSLCommerz দিয়ে পেমেন্ট সম্পন্ন করে ভিডিও সেশন নিশ্চিত করুন।'
+            : 'Session reserved. Complete SSLCommerz payment to unlock your video room.',
         'success',
       );
     } catch (err) {
@@ -723,6 +727,18 @@ export function TelehealthPortal() {
         </div>
       </div>
 
+      {/* Test Mode Free Video Call banner */}
+      {config.videoTestMode && (
+        <div className="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D] flex items-start gap-3 text-sm text-[#92400E]">
+          <Video className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            {lang === 'bn'
+              ? 'টেস্ট মোড চালু আছে: এখন অভিভাবক এবং নির্ধারিত ডাক্তার/থেরাপিস্ট SSLCommerz পেমেন্ট ছাড়াই সরাসরি ভিডিও কল ও সব টেলিহেলথ সেবা বিনাবাধায় ব্যবহার করতে পারবেন।'
+              : 'Test Mode is ON: parents and assigned doctors/therapists can join video calls and use all telehealth services without SSLCommerz payment.'}
+          </p>
+        </div>
+      )}
+
       {/* Instructions banner */}
       {(config.instructionsBn || config.instructionsEn) && (
         <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-start gap-3 text-sm text-[#1E3A8A]">
@@ -908,6 +924,8 @@ export function TelehealthPortal() {
             <div className="space-y-3">
               {patientSessions.map((sess) => {
                 const isPaid = sess.paymentStatus === 'paid' || Boolean(verifiedReceipts[sess.id]);
+                const isTestMode = Boolean(config.videoTestMode);
+                const canJoinCall = isPaid || isTestMode;
                 const whatsappReminderUrl = settings.whatsapp
                   ? buildWhatsAppUrl(
                       settings.whatsapp,
@@ -931,16 +949,22 @@ export function TelehealthPortal() {
                             className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
                               isPaid
                                 ? 'bg-[#F0FDF4] text-[#15803D]'
-                                : 'bg-[#FFF7ED] text-[#C2410C]'
+                                : isTestMode
+                                  ? 'bg-[#FEF3C7] text-[#92400E]'
+                                  : 'bg-[#FFF7ED] text-[#C2410C]'
                             }`}
                           >
                             {isPaid
                               ? lang === 'bn'
                                 ? 'পেমেন্ট নিশ্চিত'
                                 : 'Paid'
-                              : lang === 'bn'
-                                ? 'পেমেন্ট বাকি'
-                                : 'Payment Pending'}
+                              : isTestMode
+                                ? lang === 'bn'
+                                  ? 'টেস্ট মোড — ফ্রি'
+                                  : 'Test Mode — Free'
+                                : lang === 'bn'
+                                  ? 'পেমেন্ট বাকি'
+                                  : 'Payment Pending'}
                           </span>
                           {sess.rescheduleStatus && sess.rescheduleStatus !== 'none' && (
                             <span
@@ -972,7 +996,7 @@ export function TelehealthPortal() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {!isPaid ? (
+                        {!canJoinCall ? (
                           <button
                             type="button"
                             disabled={payingSessionId === sess.id}

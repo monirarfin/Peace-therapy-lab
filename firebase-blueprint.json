@@ -565,6 +565,7 @@
         "sslcommerzMode": { "type": "string", "enum": ["sandbox", "live"] },
         "currency": { "type": "string", "enum": ["BDT", "USD"] },
         "aiAssistantEnabled": { "type": "boolean" },
+        "videoTestMode": { "type": "boolean" },
         "defaultDurationMin": { "type": "number" },
         "instructionsBn": { "type": "string", "maxLength": 600 },
         "instructionsEn": { "type": "string", "maxLength": 600 },

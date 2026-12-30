@@ -463,8 +463,14 @@ export function mountTelehealthRoutes(app: Express): void {
       return;
     }
 
+    // Fetch public telehealth config (Agora App ID + Admin-controlled videoTestMode)
+    const cfgDoc = await fetchDocAsUser('telehealthConfig', 'public', user.idToken);
+    const appId = cfgDoc.ok && cfgDoc.fields ? fsStr(cfgDoc.fields, 'agoraAppId').trim() : '';
+    const agoraEnabled = cfgDoc.ok && cfgDoc.fields ? Boolean(cfgDoc.fields.agoraEnabled?.booleanValue) : false;
+    const videoTestMode = cfgDoc.ok && cfgDoc.fields ? Boolean(cfgDoc.fields.videoTestMode?.booleanValue) : false;
+
     const hasValidReceipt = Boolean(paymentReceipt && verifyPaymentReceipt(paymentReceipt, sessionId));
-    if (!isTherapist && paymentStatus !== 'paid' && !hasValidReceipt) {
+    if (!isTherapist && !videoTestMode && paymentStatus !== 'paid' && !hasValidReceipt) {
       res.status(402).json({
         ok: false,
         error: 'Payment must be verified before joining this video consultation.',
@@ -476,11 +482,6 @@ export function mountTelehealthRoutes(app: Express): void {
       res.status(400).json({ ok: false, error: 'Invalid room channel.' });
       return;
     }
-
-    // Fetch public Agora App ID from Firestore config
-    const cfgDoc = await fetchDocAsUser('telehealthConfig', 'public', user.idToken);
-    const appId = cfgDoc.ok && cfgDoc.fields ? fsStr(cfgDoc.fields, 'agoraAppId').trim() : '';
-    const agoraEnabled = cfgDoc.ok && cfgDoc.fields ? Boolean(cfgDoc.fields.agoraEnabled?.booleanValue) : false;
 
     if (!agoraEnabled || !AGORA_HEX32_RE.test(appId)) {
       res.status(400).json({
@@ -516,6 +517,7 @@ export function mountTelehealthRoutes(app: Express): void {
         token,
         expiresAt,
         role: isTherapist ? 'therapist' : 'patient',
+        testMode: videoTestMode,
       });
       return;
     }
@@ -530,6 +532,7 @@ export function mountTelehealthRoutes(app: Express): void {
       token: null,
       expiresAt,
       role: isTherapist ? 'therapist' : 'patient',
+      testMode: videoTestMode,
     });
   });
 

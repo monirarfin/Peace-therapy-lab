@@ -483,7 +483,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'agoraEnabled', 'agoraAppId', 'sslcommerzEnabled', 'sslcommerzMode',
-          'currency', 'aiAssistantEnabled', 'defaultDurationMin',
+          'currency', 'aiAssistantEnabled', 'videoTestMode', 'defaultDurationMin',
           'platformFeePercent',
           'instructionsBn', 'instructionsEn', 'updatedAt', 'updatedBy'
         ])
@@ -494,6 +494,7 @@ service cloud.firestore {
         && data.sslcommerzMode is string && data.sslcommerzMode in ['sandbox', 'live']
         && data.currency is string && data.currency in ['BDT', 'USD']
         && data.aiAssistantEnabled is bool
+        && (!('videoTestMode' in data) || data.videoTestMode is bool)
         && data.defaultDurationMin is number && data.defaultDurationMin >= 15 && data.defaultDurationMin <= 120
         && (!('platformFeePercent' in data) || (data.platformFeePercent is number && data.platformFeePercent >= 0 && data.platformFeePercent <= 80))
         && data.instructionsBn is string && data.instructionsBn.size() <= 600

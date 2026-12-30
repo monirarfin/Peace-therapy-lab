@@ -13,6 +13,7 @@ export const DEFAULT_TELEHEALTH_CONFIG: TelehealthConfig = {
   sslcommerzMode: 'sandbox',
   currency: 'BDT',
   aiAssistantEnabled: true,
+  videoTestMode: false,
   defaultDurationMin: 40,
   platformFeePercent: 15,
   instructionsBn:
