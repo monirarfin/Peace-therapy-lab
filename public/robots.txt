@@ -1,0 +1,51 @@
+# Peace Therapy Lab — Robots & AI Crawler Policy
+# Explicitly allow Google, Gemini, ChatGPT, Claude, Perplexity, Bing & Apple crawlers
+
+User-agent: *
+Allow: /
+Disallow: /api/
+
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: meta-externalagent
+Allow: /
+
+Sitemap: https://peace-therapy-lab.vercel.app/sitemap.xml
+# LLM knowledge summary: https://peace-therapy-lab.vercel.app/llms.txt
+# Full clinical overview: https://peace-therapy-lab.vercel.app/llms-full.txt

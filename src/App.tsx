@@ -16,6 +16,7 @@ import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { TelehealthPortal } from './components/telehealth/TelehealthPortal';
 import { PatientLoginPage } from './components/telehealth/PatientLoginPage';
 import { TherapistLoginPage } from './components/telehealth/TherapistLoginPage';
+import { SeoHead } from './components/SeoHead';
 import type { CustomPage, NavMenu, SiteSection } from './types';
 
 function PeaceTherapyApp() {
@@ -60,6 +61,7 @@ function PeaceTherapyApp() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#F6FAFD] text-[#12366A]">
+      <SeoHead />
       <Header />
 
       {/* Slim inline toolbar exclusively for signed-in admins — never overlaps photos */}

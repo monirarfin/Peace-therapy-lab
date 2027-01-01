@@ -1253,6 +1253,11 @@ export function AdminDrawer({
                         }
                         className="w-full min-h-[44px] px-3 rounded-xl border border-[#DCE7F2] bg-[#F8FBFE] text-sm text-[#12366A]"
                       />
+                      <p className="mt-1.5 text-[11px] text-[#5F738D] leading-relaxed">
+                        {lang === 'bn'
+                          ? 'এখানে নোয়াখালীর পূর্ণাঙ্গ ঠিকানা, আসল ফোন ও হোয়াটসঅ্যাপ নম্বর দিলে Google, ChatGPT ও Gemini তা স্বয়ংক্রিয়ভাবে সার্চ ফলাফলে দেখাবে।'
+                          : 'Your real phone, WhatsApp, and Noakhali street address here automatically feed Google, ChatGPT, and Gemini structured data.'}
+                      </p>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-[#334863] mb-1">
